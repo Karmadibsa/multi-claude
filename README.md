@@ -16,7 +16,7 @@
 ## Ce que montre l'îlot
 
 - **Au repos :** l'icône de chaque application ouverte et deux petites barres. Celle du haut est la limite de 5 h, celle du bas la limite de 7 jours.
-- **Agrandi, d'un clic :** les pourcentages restants et le délai avant chaque remise à zéro.
+- **Agrandi, depuis le menu :** les pourcentages restants et le délai avant chaque remise à zéro.
 - **Vague animée :** l'IA travaille en ce moment (Claude Code et Codex).
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
 
@@ -37,13 +37,13 @@ Il faut Windows 10 ou 11, [Python](https://www.python.org/downloads/windows/) 3.
 
 | Geste | Effet |
 | --- | --- |
-| Clic sur l'îlot | L'agrandit |
-| Clic sur un compte, îlot agrandi | Passe à sa fenêtre |
-| Clic droit sur un compte | Fermer, renommer, se reconnecter, choisir quand il apparaît dans l'îlot |
-| Bouton rond à droite | Ouvrir un compte fermé, en ajouter un, actualiser, changer de style, régler, quitter |
+| Clic sur un compte | Passe à sa fenêtre, l'îlot reste compact |
+| Clic droit sur l'îlot | Menu, avec en haut : Actualiser, Centrer, Agrandir |
+| Clic droit sur un compte | En plus : fermer, renommer, se reconnecter, choisir quand il apparaît dans l'îlot |
+| Bouton rond à droite, îlot agrandi | Le menu : ouvrir un compte fermé, en ajouter un, actualiser, changer de style, régler, quitter |
 | Glisser l'îlot | Le déplace le long du bord de l'écran |
 
-Les réglages permettent aussi d'agrandir l'îlot au survol, toujours ou jamais, de lui réserver une place en haut de l'écran et de le lancer au démarrage de Windows.
+Les réglages permettent aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran et de le lancer au démarrage de Windows.
 
 ### Styles
 

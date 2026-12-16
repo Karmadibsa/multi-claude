@@ -382,12 +382,12 @@ namespace MultiClaude
         }
 
         public static bool Reserve { get { return Read("Overlay", 1) == 0; } set { Write("Overlay", value ? 0 : 1); } }
-        // Quand l'îlot s'agrandit : au clic (par défaut), au survol, jamais, toujours.
-        static readonly string[] grows = { "click", "hover", "never", "always" };
+        // Quand l'îlot s'agrandit : jamais (par défaut, sauf depuis le menu), au clic, au survol, toujours.
+        static readonly string[] grows = { "never", "click", "hover", "always" };
         public static string Grow
         {
-            get { int at = Read("Grow", 0); return at >= 0 && at < grows.Length ? grows[at] : grows[0]; }
-            set { Write("Grow", Array.IndexOf(grows, value)); }
+            get { int at = Read("Expand", 0); return at >= 0 && at < grows.Length ? grows[at] : grows[0]; }
+            set { Write("Expand", Array.IndexOf(grows, value)); }
         }
 
         public static string Style
@@ -520,12 +520,12 @@ namespace MultiClaude
         // Changer de style recrée l'îlot avec les nouvelles couleurs ; agrandi, il le reste.
         public void Restyle(string style, string reopen = null)
         {
-            bool open = Bar.Unfolded;
+            bool open = Bar.Unfolded, pinned = Bar.Pinned;
             Settings.Style = style;
             Look.Use(style);
             Motion.Load();
             Bar.Close();
-            Bar = new Island(this, open);
+            Bar = new Island(this, open, pinned);
             Bar.Show();
             Redraw();
             if (reopen != null) Bar.Dispatcher.BeginInvoke(new Action(() => Menus.Reopen(reopen)), DispatcherPriority.Loaded);

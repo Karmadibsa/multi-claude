@@ -687,10 +687,11 @@ namespace MultiClaude
         string active;
         public bool Reserved { get; private set; }
 
-        public Island(Shell shell, bool open = false)
+        public Island(Shell shell, bool open = false, bool pinned = false)
         {
             this.shell = shell;
             clicked = open;
+            Pinned = pinned;
             pane = new Pane(notch) { Height = Room, VerticalAlignment = VerticalAlignment.Top };
             Title = "Multi-Claude";
             WindowStyle = WindowStyle.None;
@@ -798,7 +799,7 @@ namespace MultiClaude
             // Le focus laissé par un clic ne compte pas : l'îlot resterait déplié.
             bool keyboard = IsKeyboardFocusWithin && InputManager.Current.MostRecentInputDevice is KeyboardDevice;
             var grow = Settings.Grow;
-            bool open = grow == "always" || (grow == "hover" && (IsMouseOver || keyboard)) || (grow == "click" && clicked);
+            bool open = grow == "always" || Pinned || (grow == "hover" && (IsMouseOver || keyboard)) || (grow == "click" && clicked);
             if (open == unfolded) return;
             unfolded = open;
             Fold();
@@ -808,7 +809,7 @@ namespace MultiClaude
             Motion.Run(notch, Notch.DripProperty, open ? 1 : 0, open ? Motion.Long : 260, open ? Motion.Bounce : Motion.Soft, open ? 90 : 0);
         }
 
-        // Réglage « au clic » : le premier clic agrandit l'îlot, le suivant passe à la fenêtre du compte.
+        // Un clic passe à la fenêtre du compte. Réglage « au clic » : le premier agrandit d'abord l'îlot.
         bool clicked;
         public void Press(string key)
         {
@@ -828,12 +829,26 @@ namespace MultiClaude
         public FrameworkElement Strip { get { return strip; } }
         public bool Unfolded { get { return unfolded; } }
 
+        // Agrandi depuis le menu : il le reste jusqu'à « Réduire ».
+        public bool Pinned { get; private set; }
+
+        public void Pin(bool on)
+        {
+            Pinned = on;
+            if (!on)
+            {
+                clicked = false;
+                if (Settings.Grow == "always") Settings.Grow = "never";
+            }
+            Refold();
+        }
+
         // Un réglage d'agrandissement vient de changer, menu ouvert : l'appliquer sans attendre sa fermeture.
         public void Refold()
         {
             bool was = held;
             held = false;
-            if (Settings.Grow == "click") clicked = unfolded;
+            if (Settings.Grow == "click" && !Pinned) clicked = clicked && unfolded;
             Unfold();
             held = was;
         }

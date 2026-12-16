@@ -63,6 +63,44 @@ namespace MultiClaude
             return group;
         }
 
+        // En haut du menu : les gestes du quotidien, à un clic.
+        MenuItem Quick()
+        {
+            var row = new UniformGrid { Rows = 1 };
+            var turn = new RotateTransform();
+            row.Children.Add(Fast("\uE72C", "Actualiser", "Relever les quotas maintenant", turn, () =>
+            {
+                shell.Engine.Send("do", "refresh");
+                turn.BeginAnimation(RotateTransform.AngleProperty, null);
+                Motion.Run(turn, RotateTransform.AngleProperty, 360, 700, Motion.Soft);
+            }));
+            row.Children.Add(Fast("\uE8E3", "Centrer", "Remettre l'îlot au milieu de l'écran", null, () => shell.Bar.Recenter()));
+            bool open = shell.Bar.Unfolded;
+            row.Children.Add(Fast(open ? "\uE73F" : "\uE740", open ? "Réduire" : "Agrandir", open ? "Revenir à la barre compacte" : "Voir les pourcentages et les délais", null, () =>
+            {
+                shown.IsOpen = false;  // l'îlot change de hauteur : ne pas passer sous le menu
+                shell.Bar.Pin(!open);
+            }));
+            return new MenuItem { Header = row, Style = Ui.Style("Quick"), StaysOpenOnClick = true };
+        }
+
+        static Button Fast(string icon, string text, string tip, Transform turn, Action act)
+        {
+            var glyph = new TextBlock
+            {
+                Text = icon, FontFamily = Ui.Font("Icons"), FontSize = 15, HorizontalAlignment = HorizontalAlignment.Center,
+                RenderTransformOrigin = new Point(0.5, 0.5), RenderTransform = turn ?? Transform.Identity,
+            };
+            var label = new TextBlock { Text = text, FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 5, 0, 0) };
+            var stack = new StackPanel { Margin = new Thickness(0, 8, 0, 7) };
+            stack.Children.Add(glyph);
+            stack.Children.Add(label);
+            var button = new Button { Content = stack, Style = Ui.Style("Soft"), Padding = new Thickness(4, 0, 4, 0), Margin = new Thickness(2), ToolTip = tip };
+            AutomationProperties.SetName(button, text);
+            button.Click += (s, e) => { e.Handled = true; act(); };
+            return button;
+        }
+
         bool onBubble;
 
         void Show(FrameworkElement anchor, IEnumerable<Control> items)
@@ -84,7 +122,7 @@ namespace MultiClaude
             if (account == null) return;
             var label = Ui.Str(account, "label");
             bool named = Ui.Str(account, "name") != "", running = Ui.Flag(account, "running");
-            var items = new List<Control> { Title(label) };
+            var items = new List<Control> { Quick(), Title(label) };
             if (named && Ui.Flag(account, "signed_out")) items.Add(Item("Se connecter…", () => shell.Do("login", account)));
             else items.Add(Item(running ? "Afficher" : "Ouvrir", () => shell.Show(key)));
             if (running) items.Add(Item("Fermer…", () => AskClose(account)));
@@ -103,12 +141,14 @@ namespace MultiClaude
         }
 
         // Bouton rond, clic droit sur l'îlot, icône de la barre des tâches.
-        public void General(FrameworkElement anchor) { Show(anchor, Everything()); }
+        public void General(FrameworkElement anchor) { Show(anchor, Full()); }
+
+        List<Control> Full() { var items = Everything(); items.Insert(0, Quick()); items.Insert(1, Line()); return items; }
 
         // L'îlot vient d'être redessiné (nouveau style) : rouvrir le menu là où il était, sur le même sous-menu.
         public void Reopen(string group)
         {
-            var menu = Everything();
+            var menu = Full();
             Show(onBubble ? shell.Bar.Bubble : shell.Bar.Strip, menu);
             var open = menu.OfType<MenuItem>().FirstOrDefault(m => (m.Header as string) == group);
             if (open != null) shell.Bar.Dispatcher.BeginInvoke(new Action(() => { open.IsSubmenuOpen = true; open.Focus(); }), DispatcherPriority.Loaded);
@@ -139,17 +179,12 @@ namespace MultiClaude
             items.Add(Item("Supprimer un compte (menu complet)…", () => shell.Engine.Send("do", "menu")));
             if (shell.Interrupted) items.Add(Item("Restaurer la connexion interrompue…", () => shell.Engine.Send("do", "menu")));
             items.Add(Line());
-            items.Add(Item("Actualiser les quotas", () => shell.Engine.Send("do", "refresh")));
 
-            var grows = new[] { "click", "hover", "never", "always" };
-            var settings = Choices(new[] { "Agrandir l'îlot au clic", "Agrandir l'îlot au survol", "Ne jamais agrandir l'îlot", "Garder l'îlot agrandi" },
+            var grows = new[] { "never", "click", "hover", "always" };
+            var settings = Choices(new[] { "Rester compact : un clic ouvre la fenêtre", "Agrandir l'îlot au clic", "Agrandir l'îlot au survol", "Garder l'îlot agrandi" },
                 Array.IndexOf(grows, Settings.Grow), rank => { Settings.Grow = grows[rank]; shell.Bar.Refold(); });
             settings.Add(Line());
             settings.Add(Toggle("Réserver sa place en haut de l'écran", shell.Bar.Reserved, on => shell.Bar.Place(on)));
-            var center = Item("Recentrer l'îlot", null);
-            center.StaysOpenOnClick = true;
-            center.Click += (s, e) => shell.Bar.Recenter();
-            settings.Add(center);
             settings.Add(Toggle("Lancer au démarrage de Windows", Settings.AtStartup, on => Settings.AtStartup = on));
             // Les couleurs changent tout l'îlot : il est redessiné, et le menu rouvert au même endroit.
             items.Add(Group("Style", Choices(Look.All.Select(l => l.Label).ToList(), Array.IndexOf(Look.All, Look.Now),
