@@ -28,6 +28,31 @@ namespace MultiClaude
             return item;
         }
 
+        // Un réglage : il s'applique tout de suite et le menu reste ouvert pour en essayer un autre.
+        static MenuItem Toggle(string text, bool on, Action<bool> set)
+        {
+            var item = new MenuItem { Header = text, IsChecked = on, StaysOpenOnClick = true };
+            item.Click += (s, e) => { item.IsChecked = !item.IsChecked; set(item.IsChecked); };
+            return item;
+        }
+
+        // Un choix parmi plusieurs, même principe ; la coche suit le choix.
+        static List<Control> Choices(IList<string> names, int current, Action<int> pick)
+        {
+            var items = names.Select((name, rank) => new MenuItem { Header = name, IsChecked = rank == current, StaysOpenOnClick = true }).ToList();
+            for (int k = 0; k < items.Count; k++)
+            {
+                int rank = k;
+                items[k].Click += (s, e) =>
+                {
+                    if (items[rank].IsChecked) return;
+                    for (int j = 0; j < items.Count; j++) items[j].IsChecked = j == rank;
+                    pick(rank);
+                };
+            }
+            return items.Cast<Control>().ToList();
+        }
+
         static MenuItem Title(string text) { return new MenuItem { Header = text, IsEnabled = false }; }
         static Separator Line() { return new Separator { Style = (Style)Ui.Theme[typeof(Separator)] }; }
 
@@ -38,8 +63,11 @@ namespace MultiClaude
             return group;
         }
 
+        bool onBubble;
+
         void Show(FrameworkElement anchor, IEnumerable<Control> items)
         {
+            onBubble = anchor == shell.Bar.Bubble;
             if (shown != null) shown.IsOpen = false;
             var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, VerticalOffset = 8 };
             foreach (var item in items) menu.Items.Add(item);
@@ -77,6 +105,15 @@ namespace MultiClaude
         // Bouton rond, clic droit sur l'îlot, icône de la barre des tâches.
         public void General(FrameworkElement anchor) { Show(anchor, Everything()); }
 
+        // L'îlot vient d'être redessiné (nouveau style) : rouvrir le menu là où il était, sur le même sous-menu.
+        public void Reopen(string group)
+        {
+            var menu = Everything();
+            Show(onBubble ? shell.Bar.Bubble : shell.Bar.Strip, menu);
+            var open = menu.OfType<MenuItem>().FirstOrDefault(m => (m.Header as string) == group);
+            if (open != null) shell.Bar.Dispatcher.BeginInvoke(new Action(() => { open.IsSubmenuOpen = true; open.Focus(); }), DispatcherPriority.Loaded);
+        }
+
         List<Control> Everything()
         {
             var items = new List<Control>();
@@ -104,25 +141,41 @@ namespace MultiClaude
             items.Add(Line());
             items.Add(Item("Actualiser les quotas", () => shell.Engine.Send("do", "refresh")));
 
-            var grow = Settings.Grow;
-            var settings = new List<Control>();
-            foreach (var choice in new[] { "click|Agrandir l'îlot au clic", "hover|Agrandir l'îlot au survol", "never|Ne jamais agrandir l'îlot", "always|Garder l'îlot agrandi" })
-            {
-                var parts = choice.Split('|');
-                settings.Add(Item(parts[1], () => { Settings.Grow = parts[0]; shell.Redraw(); }, grow == parts[0]));
-            }
+            var grows = new[] { "click", "hover", "never", "always" };
+            var settings = Choices(new[] { "Agrandir l'îlot au clic", "Agrandir l'îlot au survol", "Ne jamais agrandir l'îlot", "Garder l'îlot agrandi" },
+                Array.IndexOf(grows, Settings.Grow), rank => { Settings.Grow = grows[rank]; shell.Bar.Refold(); });
             settings.Add(Line());
-            settings.Add(Item("Réserver sa place en haut de l'écran", () => shell.Bar.Place(!shell.Bar.Reserved), shell.Bar.Reserved));
-            settings.Add(Item("Recentrer l'îlot", shell.Bar.Recenter));
-            settings.Add(Item("Lancer au démarrage de Windows", () => Settings.AtStartup = !Settings.AtStartup, Settings.AtStartup));
-            items.Add(Group("Style", Look.All.Select(look => (Control)Item(look.Label, () => shell.Restyle(look.Key), look == Look.Now))));
+            settings.Add(Toggle("Réserver sa place en haut de l'écran", shell.Bar.Reserved, on => shell.Bar.Place(on)));
+            var center = Item("Recentrer l'îlot", null);
+            center.StaysOpenOnClick = true;
+            center.Click += (s, e) => shell.Bar.Recenter();
+            settings.Add(center);
+            settings.Add(Toggle("Lancer au démarrage de Windows", Settings.AtStartup, on => Settings.AtStartup = on));
+            // Les couleurs changent tout l'îlot : il est redessiné, et le menu rouvert au même endroit.
+            items.Add(Group("Style", Choices(Look.All.Select(l => l.Label).ToList(), Array.IndexOf(Look.All, Look.Now),
+                rank => Later(() => shell.Restyle(Look.All[rank].Key, "Style")))));
             if (Look.Now.Tint != null)
-                items.Add(Group("Effet de verre", Depth.All.Select((depth, rank) => (Control)Item(depth.Label, () => { Settings.Glass = rank; shell.Restyle(Look.Now.Key); }, depth == Depth.Now))));
+                items.Add(Group("Effet de verre", Choices(Depth.All.Select(d => d.Label).ToList(), Array.IndexOf(Depth.All, Depth.Now), rank =>
+                {
+                    bool clear = Depth.Now.Clear;
+                    Settings.Glass = rank;
+                    if (Depth.Now.Clear == clear) shell.Bar.Reglass();  // mêmes couleurs de texte : seul le verre change
+                    else Later(() => shell.Restyle(Look.Now.Key, "Effet de verre"));
+                })));
+            var moves = new List<Control>();
+            if (!SystemParameters.ClientAreaAnimation) moves.Add(Title("Coupées dans les réglages de Windows"));
+            moves.AddRange(Choices(Motion.Levels, Settings.Motion, rank => { Settings.Motion = rank; Motion.Load(); shell.Bar.Preview(); }));
+            moves.Add(Line());
+            moves.AddRange(Choices(Motion.Speeds, Settings.Speed, rank => { Settings.Speed = rank; Motion.Load(); shell.Bar.Preview(); }));
+            items.Add(Group("Animations", moves));
             items.Add(Group("Réglages", settings));
             items.Add(Line());
             items.Add(Item("Quitter Multi-Claude", shell.Quit));
             return items;
         }
+
+        // Après le clic : le menu peut alors disparaître avec l'ancien îlot.
+        static void Later(Action act) { Application.Current.Dispatcher.BeginInvoke(act, DispatcherPriority.Background); }
 
         // Le nom affiché change tout de suite, compte ouvert ou non ; le dossier du profil ne bouge pas.
         void Rename(Dictionary<string, object> account)
@@ -150,7 +203,7 @@ namespace MultiClaude
     {
         const double Shadow = 16;
         readonly Border card;
-        readonly TranslateTransform slide = new TranslateTransform(0, -8);
+        readonly TranslateTransform slide = new TranslateTransform(0, -14);
 
         protected Card(double width)
         {
@@ -186,7 +239,7 @@ namespace MultiClaude
             };
             Show();
             Motion.Run(card, OpacityProperty, 1, Motion.Base);
-            Motion.Run(slide, TranslateTransform.YProperty, 0, Motion.Base);
+            Motion.Run(slide, TranslateTransform.YProperty, 0, Motion.Long, Motion.Bounce);
         }
 
         protected void Vanish() { Motion.Run(card, OpacityProperty, 0, Motion.Quick, Motion.Soft, 0, (s, e) => Close()); }

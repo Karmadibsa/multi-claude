@@ -70,9 +70,8 @@ namespace MultiClaude
     class Depth
     {
         public string Label;
-        public int Blur;         // rayon, en points lus
+        public int Blur;         // rayon, en points lus (un pour 4 x 4 pixels)
         public double Rim = 16;  // largeur du bord courbé
-        public int Small = 2;    // un point lu pour Small x Small pixels
         public double Cap, Fade; // clarté maximale ; plus Fade est petit, plus le fond passe tel quel
         public double Tint, Bend, Prism;
         public bool Clear;       // textes encore plus clairs, sur un halo sombre
@@ -93,13 +92,20 @@ namespace MultiClaude
 
         public static readonly Depth[] All =
         {
-            new Depth { Label = "Léger", Blur = 10, Cap = 38, Fade = 90, Tint = 1, Bend = 6, Prism = 0 },
-            new Depth { Label = "Moyen", Blur = 9, Cap = 56, Fade = 62, Tint = 0.85, Bend = 14, Prism = 0.06 },
-            new Depth { Label = "Poussé", Blur = 8, Cap = 100, Fade = 100, Tint = 0.65, Bend = 24, Prism = 0.14, Clear = true },
-            new Depth { Label = "Verre liquide (moins lisible sur fond clair)", Blur = 13, Cap = 125, Fade = 115, Tint = 0.35, Bend = 64, Prism = 0.3, Rim = 25, Small = 1, Clear = true },
+            new Depth { Label = "Léger", Blur = 5, Cap = 38, Fade = 90, Tint = 1, Bend = 6, Prism = 0 },
+            new Depth { Label = "Moyen", Blur = 4, Cap = 56, Fade = 62, Tint = 0.85, Bend = 14, Prism = 0.06 },
+            new Depth { Label = "Poussé", Blur = 4, Cap = 100, Fade = 100, Tint = 0.65, Bend = 24, Prism = 0.14, Clear = true },
+            new Depth { Label = "Verre liquide (moins lisible sur fond clair)", Blur = 3, Cap = 125, Fade = 115, Tint = 0.35, Bend = 64, Prism = 0.3, Rim = 25, Clear = true },
         };
 
         public static Depth Now { get { return All[Math.Max(0, Math.Min(All.Length - 1, Settings.Glass))]; } }
+    }
+
+    // Le contour de l'îlot à un instant donné, en unités de la fenêtre.
+    struct Shape
+    {
+        public double Width, Height, Span, Tall, Drop;
+        public double[] Wave;  // décalage du bord bas pour chaque colonne, ou null s'il est droit
     }
 
     // Le fond du verre : la bande d'écran derrière l'îlot est lue en petit, floutée, puis courbée près des
@@ -107,36 +113,34 @@ namespace MultiClaude
     // L'image reste en mémoire, rien n'est enregistré.
     class Backdrop
     {
-        const int Quick = 66, Calm = 250, Still = 500;  // millisecondes
+        const int Small = 4, Quick = 66, Calm = 250, Still = 500;  // un point lu pour 4 x 4 pixels ; millisecondes
         [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr window, uint affinity);
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
         [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
         [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc, int mode);
         [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int fw, int fh, int op);
 
-        struct Shape { public double Width, Span, Tall, Drop; }
+        class Scene { public byte[] Vivid, Toned; public int Wide, Tall; }
 
         readonly IntPtr window;
-        readonly Color tint;
         readonly Depth depth = Depth.Now;
-        readonly Action<ImageSource> show;
+        readonly Action show;
         readonly DispatcherTimer timer;
-        readonly double[][] tones = new double[3][];  // par couleur : clarté d'entrée vers clarté adoucie
-        byte[] last, soft;
-        int wide, tall, quiet, reading, painting;
-        volatile bool dirty;
+        readonly byte[][] tones = new byte[3][];  // par couleur : clarté d'entrée vers clarté adoucie
+        byte[] last;
+        int quiet, reading;
+        Scene scene;
         Shape shape;
         public bool Paused;
 
         // L'îlot est retiré des captures d'écran, sinon il se refléterait dans son propre verre.
-        public Backdrop(IntPtr window, Color tint, Action<ImageSource> show)
+        public Backdrop(IntPtr window, Color tint, Action show)
         {
             this.window = window;
-            this.tint = tint;
             this.show = show;
             var add = new double[] { tint.B, tint.G, tint.R };
             for (int c = 0; c < 3; c++)
-                tones[c] = Enumerable.Range(0, 256).Select(v => add[c] * depth.Tint + depth.Cap * (1 - Math.Exp(-v / depth.Fade))).ToArray();
+                tones[c] = Enumerable.Range(0, 256).Select(v => (byte)(add[c] * depth.Tint + depth.Cap * (1 - Math.Exp(-v / depth.Fade)))).ToArray();
             if (!SetWindowDisplayAffinity(window, 0x11)) return;  // Windows trop ancien : la teinte seule
             timer = new DispatcherTimer(TimeSpan.FromMilliseconds(Calm), DispatcherPriority.Background, (s, e) => Read(), Dispatcher.CurrentDispatcher);
             timer.Start();
@@ -145,11 +149,14 @@ namespace MultiClaude
 
         public void Stop() { if (timer != null) timer.Stop(); }
 
-        // L'îlot change de taille : recourber la dernière image sans relire l'écran.
-        public void Fit(double width, double span, double height, double drop)
+        // Le verre pour cette forme, dessiné dans la même image qu'elle ; null tant que l'écran n'a pas été lu.
+        public WriteableBitmap Fit(Shape now)
         {
-            shape = new Shape { Width = width, Span = span, Tall = height, Drop = drop };
-            if (timer != null) Paint();
+            bool bent = !now.Equals(shape);
+            shape = now;
+            if (scene == null || now.Width <= 0) return null;
+            if (bent || cols == 0) Paint(true);
+            return glass;
         }
 
         void Read()
@@ -157,20 +164,25 @@ namespace MultiClaude
             if (Paused || Interlocked.CompareExchange(ref reading, 1, 0) != 0) return;
             Native.RECT at;
             Native.GetWindowRect(window, out at);
+            var now = shape;
             ThreadPool.QueueUserWorkItem(state =>
             {
                 bool changed = false;
                 try
                 {
-                    int w = Math.Max(1, (at.Right - at.Left) / depth.Small), h = Math.Max(1, (at.Bottom - at.Top) / depth.Small);
+                    int w = Math.Max(2, (at.Right - at.Left) / Small), h = Math.Max(2, (at.Bottom - at.Top) / Small);
                     var raw = Grab(at, w, h);
-                    changed = raw != null && !Same(raw, last);
+                    changed = raw != null && Differs(raw, last, w, h, now);
                     if (changed)
                     {
                         last = raw;
-                        var blurred = Smooth(Smooth(raw, w, h, depth.Blur), w, h, depth.Blur);
-                        lock (tones) { soft = blurred; wide = w; tall = h; }
-                        Paint();
+                        var next = Develop(Smooth(Smooth(raw, w, h, depth.Blur), w, h, depth.Blur), w, h);
+                        timer.Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            bool first = scene == null;
+                            scene = next;
+                            if (first) show(); else if (cols > 0) Paint(false);
+                        }), DispatcherPriority.Render);
                     }
                 }
                 finally
@@ -183,36 +195,34 @@ namespace MultiClaude
             });
         }
 
-        static bool Same(byte[] a, byte[] b)
+        // Ce qui bouge à côté de l'îlot ne se voit pas dans le verre : ne comparer que les colonnes utiles.
+        static bool Differs(byte[] a, byte[] b, int w, int h, Shape now)
         {
-            if (b == null || a.Length != b.Length) return false;
-            for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
-            return true;
+            if (b == null || a.Length != b.Length || now.Width <= 0) return true;
+            double reach = Math.Max(now.Span / 2, now.Drop + Notch.DropRadius) + 24;
+            int from = Math.Max(0, (int)((0.5 - reach / now.Width) * w)), to = Math.Min(w, (int)((0.5 + reach / now.Width) * w) + 1);
+            int rows = Math.Min(h, (int)((now.Tall + 16) / now.Height * h) + 1);
+            for (int y = 0; y < rows; y++)
+                for (int i = (y * w + from) * 4, end = (y * w + to) * 4; i < end; i++)
+                    if (a[i] != b[i]) return true;
+            return false;
         }
 
-        void Paint()
+        // Couleurs ravivées, puis la version adoucie sur laquelle se pose le texte.
+        Scene Develop(byte[] bytes, int w, int h)
         {
-            dirty = true;
-            if (Interlocked.CompareExchange(ref painting, 1, 0) != 0) return;
-            ThreadPool.QueueUserWorkItem(state =>
+            var toned = new byte[bytes.Length];
+            for (int i = 0; i < bytes.Length; i += 4)
             {
-                try
+                double gray = 0.11 * bytes[i] + 0.59 * bytes[i + 1] + 0.3 * bytes[i + 2];
+                for (int c = 0; c < 3; c++)
                 {
-                    while (dirty)
-                    {
-                        dirty = false;
-                        byte[] from;
-                        int w, h;
-                        lock (tones) { from = soft; w = wide; h = tall; }
-                        var now = shape;
-                        if (from == null || now.Width <= 0) return;
-                        var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, Bend(from, w, h, now), w * 4);
-                        image.Freeze();
-                        timer.Dispatcher.BeginInvoke(new Action(() => show(image)), DispatcherPriority.Render);
-                    }
+                    int vivid = (int)Math.Max(0, Math.Min(255, gray + (bytes[i + c] - gray) * 1.5));
+                    bytes[i + c] = (byte)vivid;
+                    toned[i + c] = tones[c][vivid];
                 }
-                finally { Interlocked.Exchange(ref painting, 0); }
-            });
+            }
+            return new Scene { Vivid = bytes, Toned = toned, Wide = w, Tall = h };
         }
 
         static byte[] Grab(Native.RECT at, int wide, int tall)
@@ -223,7 +233,7 @@ namespace MultiClaude
                 using (var graphics = System.Drawing.Graphics.FromImage(bitmap))
                 {
                     IntPtr to = graphics.GetHdc(), from = GetDC(IntPtr.Zero);
-                    SetStretchBltMode(to, wide == at.Right - at.Left ? 3 : 4);  // simple copie en pleine résolution
+                    SetStretchBltMode(to, 4);
                     ok = StretchBlt(to, 0, 0, wide, tall, from, at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top, 0x00CC0020);
                     ReleaseDC(IntPtr.Zero, from);
                     graphics.ReleaseHdc(to);
@@ -262,6 +272,25 @@ namespace MultiClaude
             return to;
         }
 
+        // --- La lentille. La carte (où regarder, quel reflet) n'est refaite que si l'îlot change de forme ;
+        // une nouvelle image d'écran ne fait que la relire.
+        int cols, lines, left, right, bottom;
+        int[] look = new int[0];     // par point et par couleur : position lue, en 1/256 de point
+        byte[] open, shine, shade;   // par point : fond dégagé, lumière ajoutée, ombre
+        bool[] flat;
+        int[] across = new int[0], down = new int[0];  // au centre, plat, la position ne dépend que de la colonne et de la ligne
+        byte[] back = new byte[0];
+        WriteableBitmap glass;
+
+        void Paint(bool bent)
+        {
+            if (bent) Map(scene.Wide, scene.Tall, shape);
+            Draw(scene);
+            if (glass == null || glass.PixelWidth != cols || glass.PixelHeight != lines)
+                glass = new WriteableBitmap(cols, lines, 96, 96, PixelFormats.Bgr32, null);
+            if (right > left && bottom > 0) glass.WritePixels(new Int32Rect(left, 0, right - left, bottom), back, cols * 4, left * 4);
+        }
+
         // Un bord bombé, comme celui d'une goutte : la pente, forte au bord et nulle au centre, dévie le regard
         // vers l'intérieur selon la loi de la réfraction (indice 1,5). Table de 0 (bord) à 1 (début du plat).
         static readonly double[] lens = Enumerable.Range(0, 257).Select(k =>
@@ -273,25 +302,40 @@ namespace MultiClaude
 
         // Plus un point est près du bord, plus il montre ce qui se trouve vers l'intérieur. La clarté est
         // plafonnée sous le texte et se libère au bord, où rien n'est à lire.
-        byte[] Bend(byte[] from, int wide, int tall, Shape now)
+        void Map(int wide, int tall, Shape now)
         {
-            var to = new byte[from.Length];
-            double unit = now.Width / wide, half = now.Span / 2 - Notch.Shoulder, round = Math.Min(20, now.Tall - Notch.Shoulder);
-            double rim = Math.Min(depth.Rim, now.Tall * 0.45), strong = Math.Min(1, depth.Bend / 24);
-            double bend = depth.Bend * Math.Min(1, now.Tall / Notch.High);
-            int first = (int)((now.Width / 2 - now.Span / 2 - 3) / unit), end = (int)((now.Width / 2 + Math.Max(now.Span / 2, now.Drop + Notch.DropRadius) + 4) / unit);
-            int bottom = Math.Min(tall, (int)((now.Tall + 6) / unit) + 1);
-            first = Math.Max(0, first);
-            end = Math.Min(wide, end);
-            System.Threading.Tasks.Parallel.For(0, bottom, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 2 }, y =>
+            cols = (int)now.Width;
+            lines = (int)now.Height;
+            int count = cols * lines;
+            if (flat == null || flat.Length != count)
             {
-                for (int x = first; x < end; x++)
+                look = new int[count * 6];
+                open = new byte[count];
+                shine = new byte[count];
+                shade = new byte[count];
+                flat = new bool[count];
+            }
+            if (across.Length != cols || down.Length != lines)
+            {
+                across = Enumerable.Range(0, cols).Select(x => Spot((x + 0.5) * wide / cols, wide)).ToArray();
+                down = Enumerable.Range(0, lines).Select(y => Spot((y + 0.5) * tall / lines, tall)).ToArray();
+            }
+            if (back.Length != count * 4) back = new byte[count * 4];
+            double middle = now.Width / 2, half = now.Span / 2 - Notch.Shoulder, round = Math.Min(20, now.Tall - Notch.Shoulder);
+            double rim = Math.Min(depth.Rim, now.Tall * 0.45), strong = Math.Min(1, depth.Bend / 24);
+            double bend = depth.Bend * Math.Min(1, now.Tall / Notch.High), sx = (double)wide / cols, sy = (double)tall / lines;
+            left = Math.Max(0, (int)(middle - now.Span / 2 - 3));
+            right = Math.Min(cols, (int)(middle + Math.Max(now.Span / 2, now.Drop + Notch.DropRadius) + 4));
+            double lowest = now.Wave == null ? 0 : Math.Max(0, now.Wave.Max());
+            bottom = Math.Min(lines, (int)(now.Tall + lowest + 4));
+            for (int y = 0; y < bottom; y++)
+                for (int x = left; x < right; x++)
                 {
-                    double px = (x + 0.5) * unit - now.Width / 2, py = (y + 0.5) * unit, nx, ny, inside, edge = rim;
+                    int i = y * cols + x;
+                    double px = x + 0.5 - middle, py = y + 0.5, nx, ny, inside, edge = rim;
                     if (Math.Abs(px) > now.Span / 2 + 2)
                     {
                         double dx = px - now.Drop, dy = py - now.Tall / 2, far = Math.Sqrt(dx * dx + dy * dy);
-                        if (far > Notch.DropRadius + 3) continue;
                         inside = Notch.DropRadius - far;
                         edge = Math.Min(rim, 12);
                         nx = far < 0.01 ? 0 : dx / far;
@@ -299,6 +343,7 @@ namespace MultiClaude
                     }
                     else
                     {
+                        if (now.Wave != null) py -= now.Wave[x] * Math.Min(1, py / now.Tall);
                         // Distance au bord d'un rectangle aux coins bas arrondis ; le haut est soudé à l'écran.
                         double ax = Math.Abs(px) - (half - round), ay = py - (now.Tall - round), side = px < 0 ? -1 : 1;
                         if (ax > 0 && ay > 0)
@@ -311,40 +356,58 @@ namespace MultiClaude
                         else if (ax > ay) { inside = round - ax; nx = side; ny = 0; }
                         else { inside = round - ay; nx = 0; ny = 1; }
                     }
-                    double at = Math.Max(0, Math.Min(1, inside / edge));
-                    double pull = lens[(int)(at * 256)] * bend, rise = Math.Min(1, py / 14);
-                    double open = Math.Max(0, 1 - inside / (edge * 0.5));
-                    open = open * open * rise * strong * 0.75;
+                    flat[i] = inside >= edge;
+                    if (flat[i]) continue;
+                    double at = Math.Max(0, inside / edge), pull = lens[(int)(at * 256)] * bend, rise = Math.Max(0, Math.Min(1, py / 14));
+                    double clear = Math.Max(0, Math.Min(1, 1 - inside / (edge * 0.5)));
+                    open[i] = (byte)(255 * clear * clear * rise * strong * 0.75);
                     // Un trait de lumière net sur l'arête, plus vif face à la lumière (haut gauche) et à l'opposé, puis une ombre fine.
-                    double facing = Math.Abs(nx * 0.6 + ny * 0.8), line = Math.Max(0, 1 - Math.Abs(inside - 0.9) / 1.3), soft = Math.Max(0, 1 - inside / 7);
-                    double shine = rise * (150 * strong * line * (0.25 + 0.75 * facing) + 55 * soft * soft * (0.3 + 0.7 * facing));
-                    double shade = 1 - 0.22 * strong * rise * Math.Max(0, 1 - Math.Abs(inside - 4) / 3);
+                    double facing = Math.Abs(nx * 0.6 + ny * 0.8), line = Math.Max(0, 1 - Math.Abs(inside - 0.9) / 1.3), soft = Math.Max(0, Math.Min(1, 1 - inside / 7));
+                    shine[i] = (byte)(rise * (150 * strong * line * (0.25 + 0.75 * facing) + 55 * soft * soft * (0.3 + 0.7 * facing)));
+                    shade[i] = (byte)(255 * (1 - 0.22 * strong * rise * Math.Max(0, 1 - Math.Abs(inside - 4) / 3)));
                     for (int c = 0; c < 3; c++)
                     {
-                        double shift = pull * (1 + (c - 1) * depth.Prism) / unit;
-                        double vivid = Sample(from, wide, tall, x - nx * shift, y - ny * shift, c);
-                        double value = tones[c][(int)vivid];
-                        to[(y * wide + x) * 4 + c] = (byte)Math.Min(255, (value + (vivid - value) * open) * shade + shine);
+                        double shift = pull * (1 + (c - 1) * depth.Prism);
+                        look[i * 6 + c * 2] = Spot((px + middle - nx * shift) * sx, wide);
+                        look[i * 6 + c * 2 + 1] = Spot((y + 0.5 - ny * shift) * sy, tall);
                     }
                 }
-            });
-            return to;
         }
 
-        // Couleur ravivée entre quatre points voisins : sans ce mélange, la courbure ferait des marches.
-        static double Sample(byte[] from, int wide, int tall, double x, double y, int c)
+        static int Spot(double at, int size) { return (int)(Math.Max(0, Math.Min(size - 1.02, at - 0.5)) * 256); }
+
+        void Draw(Scene from)
         {
-            x = Math.Max(0, Math.Min(wide - 1.001, x));
-            y = Math.Max(0, Math.Min(tall - 1.001, y));
-            int ix = (int)x, iy = (int)y, at = (iy * wide + ix) * 4, right = wide > 1 ? 4 : 0, down = tall > 1 ? wide * 4 : 0;
-            double fx = x - ix, fy = y - iy, a = (1 - fx) * (1 - fy), b = fx * (1 - fy), d = (1 - fx) * fy, e = fx * fy;
-            double blue = a * from[at] + b * from[at + right] + d * from[at + down] + e * from[at + right + down];
-            at++;
-            double green = a * from[at] + b * from[at + right] + d * from[at + down] + e * from[at + right + down];
-            at++;
-            double red = a * from[at] + b * from[at + right] + d * from[at + down] + e * from[at + right + down];
-            double gray = 0.11 * blue + 0.59 * green + 0.3 * red;
-            return Math.Max(0, Math.Min(255, gray + ((c == 0 ? blue : c == 1 ? green : red) - gray) * 1.5));
+            int row = from.Wide * 4;
+            byte[] toned = from.Toned, vivid = from.Vivid;
+            for (int y = 0; y < bottom; y++)
+                for (int x = left; x < right; x++)
+                {
+                    int i = y * cols + x, to = i * 4, at = i * 6;
+                    if (flat[i])
+                    {
+                        int ux = across[x], uy = down[y], cell = (uy >> 8) * row + (ux >> 8) * 4;
+                        ux &= 255;
+                        uy &= 255;
+                        int a = (256 - ux) * (256 - uy), b = ux * (256 - uy), d = (256 - ux) * uy, e = ux * uy;
+                        for (int c = 0; c < 3; c++, cell++)
+                            back[to + c] = (byte)((a * toned[cell] + b * toned[cell + 4] + d * toned[cell + row] + e * toned[cell + row + 4]) >> 16);
+                        continue;
+                    }
+                    int free = open[i], dark = shade[i], light = shine[i];
+                    for (int c = 0; c < 3; c++)
+                    {
+                        int ux = look[at + c * 2], uy = look[at + c * 2 + 1], cell = (uy >> 8) * row + (ux >> 8) * 4 + c;
+                        ux &= 255;
+                        uy &= 255;
+                        int a = (256 - ux) * (256 - uy), b = ux * (256 - uy), d = (256 - ux) * uy, e = ux * uy;
+                        int value = (a * toned[cell] + b * toned[cell + 4] + d * toned[cell + row] + e * toned[cell + row + 4]) >> 16;
+                        if (free > 0)
+                            value += ((((a * vivid[cell] + b * vivid[cell + 4] + d * vivid[cell + row] + e * vivid[cell + row + 4]) >> 16) - value) * free) >> 8;
+                        value = ((value * (dark + 1)) >> 8) + light;
+                        back[to + c] = (byte)(value > 255 ? 255 : value);
+                    }
+                }
         }
     }
 }

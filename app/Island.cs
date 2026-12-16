@@ -25,32 +25,67 @@ namespace MultiClaude
     {
         public const double Low = 32, High = 56, Shoulder = 12, DropRadius = 15, DropReach = 25;  // au repos, déplié
         public event Action Moved;
-        public double Pointer;  // abscisse du pointeur dans l'encoche
+        double impact = double.NaN;  // abscisse d'où part la vague, ou le milieu
+        Geometry outline;
 
         static DependencyProperty Make(string name, double value)
         {
             return DependencyProperty.Register(name, typeof(double), typeof(Notch), new FrameworkPropertyMetadata(value,
-                FrameworkPropertyMetadataOptions.AffectsRender, (d, e) => { var notch = (Notch)d; if (notch.Moved != null) notch.Moved(); }));
+                FrameworkPropertyMetadataOptions.AffectsRender, (d, e) => { var notch = (Notch)d; notch.outline = null; if (notch.Moved != null) notch.Moved(); }));
         }
 
         public static readonly DependencyProperty SpanProperty = Make("Span", 160), TallProperty = Make("Tall", Low), DripProperty = Make("Drip", 0),
-            SplashProperty = Make("Splash", 0), BulgeProperty = Make("Bulge", 0);
+            SplashProperty = Make("Splash", 0), BulgeProperty = Make("Bulge", 0), PointerProperty = Make("Pointer", 0);
         public double Span { get { return (double)GetValue(SpanProperty); } set { SetValue(SpanProperty, value); } }
         public double Tall { get { return (double)GetValue(TallProperty); } }
         public double Drip { get { return (double)GetValue(DripProperty); } }
         // Centre de la goutte, depuis le milieu de l'encoche.
         public double DropCenter { get { return Span / 2 - Shoulder - 16 + (16 + DropReach) * Drip; } }
 
-        public void Wobble()
+        // Une vague part d'un point et court vers les deux bouts, comme un caillou dans l'eau.
+        public void Wobble(double from = double.NaN)
         {
             if (Motion.Reduced) return;
-            BeginAnimation(SplashProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(900)));
+            impact = from;
+            BeginAnimation(SplashProperty, new DoubleAnimation(1, 0, Motion.Span(1300)));
         }
 
-        protected override void OnRender(DrawingContext context)
+        // Décalage du bord bas à l'abscisse x ; nul aux deux coins.
+        double Dip(double x, double from, double wide, double splash, double bulge, double pointer)
+        {
+            double u = (x - from) / wide;
+            if (u <= 0 || u >= 1) return 0;
+            double wave = 0;
+            if (splash > 0)
+            {
+                double time = 1 - splash, far = Math.Abs(x - (double.IsNaN(impact) ? ActualWidth / 2 : impact));
+                double front = Math.Max(0, Math.Min(1, (time * 1500 - far) / 50 + 0.6));
+                wave = Motion.Ripple * front * Math.Exp(-3.6 * time) * splash * Math.Cos(far / 15 - time * 34);
+            }
+            double near = (x - pointer) / 38;
+            return Math.Min(1, 6 * Math.Min(u, 1 - u)) * (wave + 5 * bulge * Math.Exp(-near * near));
+        }
+
+        // La forme du moment, pour la lentille du verre.
+        public Shape Shape()
+        {
+            double splash = (double)GetValue(SplashProperty), bulge = (double)GetValue(BulgeProperty), pointer = (double)GetValue(PointerProperty);
+            var shape = new Shape { Width = ActualWidth, Height = ActualHeight, Span = Span, Tall = Tall, Drop = DropCenter };
+            if (splash <= 0 && Math.Abs(bulge) < 0.01) return shape;
+            double round = Shoulder + Math.Min(20, Tall - Shoulder), from = (ActualWidth - Span) / 2 + round, wide = Span - 2 * round;
+            shape.Wave = new double[(int)ActualWidth + 1];
+            for (int x = 0; x < shape.Wave.Length; x++) shape.Wave[x] = Dip(x + 0.5, from, wide, splash, bulge, pointer);
+            return shape;
+        }
+
+        public Geometry Outline { get { if (outline == null) { outline = Draw(); outline.Freeze(); } return outline; } }
+
+        protected override void OnRenderSizeChanged(SizeChangedInfo info) { base.OnRenderSizeChanged(info); outline = null; if (Moved != null) Moved(); }
+
+        Geometry Draw()
         {
             double left = (ActualWidth - Span) / 2, right = left + Span, s = Shoulder, h = Tall, r = Math.Min(20, h - s);
-            double splash = (double)GetValue(SplashProperty), bulge = (double)GetValue(BulgeProperty);
+            double splash = (double)GetValue(SplashProperty), bulge = (double)GetValue(BulgeProperty), pointer = (double)GetValue(PointerProperty);
             var turn = SweepDirection.Clockwise;
             var back = SweepDirection.Counterclockwise;
             var body = new StreamGeometry();
@@ -61,27 +96,20 @@ namespace MultiClaude
                 pen.LineTo(new Point(left + s, h - r), true, true);
                 pen.ArcTo(new Point(left + s + r, h), new Size(r, r), 0, false, back, true, true);
                 double from = left + s + r, wide = right - s - r - from;
-                if (splash > 0 || bulge > 0)
-                    for (int k = 1; k < 48; k++)
-                    {
-                        double u = k / 48.0, x = from + wide * u, near = (x - Pointer) / 34;
-                        double wave = 3.2 * splash * splash * Math.Sin(u * Math.PI * 4 + splash * 14) + 4.5 * bulge * Math.Exp(-near * near);
-                        pen.LineTo(new Point(x, h + Math.Sin(Math.PI * u) * wave), true, true);
-                    }
+                if (splash > 0 || Math.Abs(bulge) >= 0.01)
+                    for (double x = from + 6; x < from + wide; x += 6) pen.LineTo(new Point(x, h + Dip(x, from, wide, splash, bulge, pointer)), true, true);
                 pen.LineTo(new Point(right - s - r, h), true, true);
                 pen.ArcTo(new Point(right - s, h - r), new Size(r, r), 0, false, back, true, true);
                 pen.LineTo(new Point(right - s, s), true, true);
                 pen.ArcTo(new Point(right, 0), new Size(s, s), 0, false, turn, true, true);
             }
-            Geometry shape = body;
-            if (Drip > 0.02) shape = new CombinedGeometry(GeometryCombineMode.Union, body, Droplet((left + right) / 2, right - s, h / 2));
-            if (Look.Now.Tint == null) { context.DrawGeometry(Ui.Brush("Ground"), null, shape); return; }
-            Brush glass = new SolidColorBrush(Look.Now.Tint.Value);
-            if (Behind != null) glass = new ImageBrush(Behind) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, ActualWidth, ActualHeight) };
-            context.DrawGeometry(glass, null, shape);
+            return Drip > 0.02 ? new CombinedGeometry(GeometryCombineMode.Union, body, Droplet((left + right) / 2, right - s, h / 2)) : (Geometry)body;
         }
 
-        public ImageSource Behind;  // l'écran flouté, pour le style verre
+        protected override void OnRender(DrawingContext context)
+        {
+            context.DrawGeometry(Look.Now.Tint == null ? Ui.Brush("Ground") : new SolidColorBrush(Look.Now.Tint.Value), null, Outline);
+        }
 
         // La goutte et le col qui la retient à l'encoche : il s'amincit quand elle s'éloigne, puis se rompt.
         Geometry Droplet(double middle, double wall, double y)
@@ -99,6 +127,30 @@ namespace MultiClaude
                 pen.QuadraticBezierTo(new Point(mid, y + waist), new Point(wall - 2, y + waist + 5), true, true);
             }
             return new CombinedGeometry(GeometryCombineMode.Union, drop, neck);
+        }
+    }
+
+    // Le verre, posé sur l'encoche : séparé d'elle pour que son ombre ne soit pas recalculée à chaque image.
+    class Pane : FrameworkElement
+    {
+        readonly Notch notch;
+        public Backdrop Backdrop;
+        ImageBrush brush;
+
+        public Pane(Notch notch)
+        {
+            this.notch = notch;
+            IsHitTestVisible = false;
+            CacheMode = new BitmapCache(Depth.Pixels);  // sinon redécoupé à chaque ondulation des anneaux posés dessus
+        }
+
+        protected override void OnRender(DrawingContext context)
+        {
+            var image = Backdrop == null ? null : Backdrop.Fit(notch.Shape());
+            if (image == null) return;
+            if (brush == null || brush.ImageSource != image)
+                brush = new ImageBrush(image) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, image.Width, image.Height) };
+            context.DrawGeometry(brush, null, notch.Outline);
         }
     }
 
@@ -159,8 +211,8 @@ namespace MultiClaude
 
         public void Magnify(double scale)
         {
-            Motion.Run(loupe, ScaleTransform.ScaleXProperty, scale, Motion.Quick);
-            Motion.Run(loupe, ScaleTransform.ScaleYProperty, scale, Motion.Quick);
+            Motion.Run(loupe, ScaleTransform.ScaleXProperty, scale, Motion.Quick + 60);
+            Motion.Run(loupe, ScaleTransform.ScaleYProperty, scale, Motion.Quick + 60);
         }
 
         // left vaut -1 quand le quota n'est pas connu : l'anneau reste vide.
@@ -173,11 +225,13 @@ namespace MultiClaude
             Motion.Run(arc, Arc.LevelProperty, Math.Max(0, left), 700);
         }
 
+        public void Restart() { working = !working; }
+
         public void Work(bool busy)
         {
             if (busy == working) return;
             working = busy;
-            Motion.Run(arc, Arc.SwellProperty, busy ? Swell : 0, Motion.Slow);  // sans animation : ondulé mais immobile
+            Motion.Run(arc, Arc.SwellProperty, busy ? Swell * Motion.Wave : 0, Motion.Slow);  // sans animation : ondulé mais immobile
             if (!busy || Motion.Reduced) { arc.BeginAnimation(Arc.PhaseProperty, null); return; }
             var flow = new DoubleAnimation(0, -2 * Math.PI, TimeSpan.FromMilliseconds(1100)) { RepeatBehavior = RepeatBehavior.Forever };
             Timeline.SetDesiredFrameRate(flow, 15);  // visible toute la journée : rester économe
@@ -248,8 +302,8 @@ namespace MultiClaude
             at = index;
             Motion.Run(this, OpacityProperty, index < 0 ? 0 : 1, Motion.Base);
             if (index < 0) return;
-            Motion.Run(this, HeadProperty, index, jump ? 0 : forward ? 480 : 220);
-            Motion.Run(this, TailProperty, index, jump ? 0 : forward ? 220 : 480);
+            Motion.Run(this, HeadProperty, index, jump ? 0 : forward ? Motion.Long : Motion.Long / 2, forward ? Motion.Bounce : Motion.Out);
+            Motion.Run(this, TailProperty, index, jump ? 0 : forward ? Motion.Long / 2 : Motion.Long, forward ? Motion.Out : Motion.Bounce);
         }
 
         double Edge(double rank, bool end)
@@ -292,11 +346,13 @@ namespace MultiClaude
 
         public void Show(List<int> left) { if (left.SequenceEqual(values)) return; values = left; InvalidateVisual(); }
 
+        public void Restart() { working = !working; }
+
         public void Work(bool busy)
         {
             if (busy == working) return;
             working = busy;
-            Motion.Run(this, SwellProperty, busy ? 1.5 : 0, Motion.Slow);  // sans animation : ondulé mais immobile
+            Motion.Run(this, SwellProperty, busy ? 1.5 * Motion.Wave : 0, Motion.Slow);  // sans animation : ondulé mais immobile
             if (!busy || Motion.Reduced) { BeginAnimation(PhaseProperty, null); return; }
             var flow = new DoubleAnimation(0, -2 * Math.PI, TimeSpan.FromMilliseconds(900)) { RepeatBehavior = RepeatBehavior.Forever };
             Timeline.SetDesiredFrameRate(flow, 15);  // visible toute la journée : rester économe
@@ -386,6 +442,8 @@ namespace MultiClaude
             }
             Mark(several);
         }
+
+        public void Restart() { foreach (var bars in quotas.Children.OfType<Bars>()) bars.Restart(); }
 
         public void Mark(bool severalAccounts)
         {
@@ -533,22 +591,42 @@ namespace MultiClaude
                 (s, e) => { if ((view == Cell) != unfolded) view.Visibility = Visibility.Hidden; });
         }
 
-        public void Fold(bool unfold)
+        // La vue arrive en rebondissant, un compte après l'autre.
+        static void Pop(FrameworkElement view, int rank)
+        {
+            if (Motion.Reduced) return;
+            var scale = new ScaleTransform(0.8, 0.8);
+            view.RenderTransformOrigin = new Point(0, 0.5);
+            view.RenderTransform = scale;
+            Motion.Run(scale, ScaleTransform.ScaleXProperty, 1, Motion.Long, Motion.Bounce, rank * 45);
+            Motion.Run(scale, ScaleTransform.ScaleYProperty, 1, Motion.Long, Motion.Bounce, rank * 45);
+        }
+
+        public void Fold(bool unfold, int rank)
         {
             if (unfold != unfolded)
             {
                 unfolded = unfold;
                 Fade(Cell, unfold);
                 Fade(Brief, !unfold);
+                Pop(unfold ? (FrameworkElement)Cell : Brief, rank);
             }
             var view = unfold ? (FrameworkElement)Cell : Brief;
             view.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double target = Math.Ceiling(view.DesiredSize.Width);
             if (target == wide) return;
             // Rebond seulement en grandissant : en rétrécissant, il donnerait une largeur trop petite.
-            var ease = target > wide ? (IEasingFunction)new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 } : Motion.Out;
-            if (wide < 0) Stage.Width = target; else Motion.Run(Stage, WidthProperty, target, target > wide ? 380 : 300, ease);
+            if (wide < 0) Stage.Width = target;
+            else if (target > wide) Motion.Run(Stage, WidthProperty, target, Motion.Long, Motion.Stretch);
+            else Motion.Run(Stage, WidthProperty, target, 320);
             wide = target;
+        }
+
+        // Oublie l'état des ondulations : le prochain affichage les relance avec les réglages du moment.
+        public void Restart()
+        {
+            Cell.Ring.Restart();
+            Brief.Restart();
         }
 
         public void Highlight(bool on)
@@ -588,9 +666,10 @@ namespace MultiClaude
 
     class Island : Window
     {
-        const double Room = 72;  // hauteur de fenêtre : l'encoche, son ombre et la loupe
+        const double Room = 88;  // hauteur de fenêtre : l'encoche, son ombre et la loupe
         readonly Shell shell;
         readonly Notch notch = new Notch { Height = Room, VerticalAlignment = VerticalAlignment.Top };
+        readonly Pane pane;
         readonly StackPanel chips = new StackPanel { Orientation = Orientation.Horizontal };
         readonly Grid strip = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Height = Notch.Low };
         readonly Blob blob;
@@ -608,9 +687,11 @@ namespace MultiClaude
         string active;
         public bool Reserved { get; private set; }
 
-        public Island(Shell shell)
+        public Island(Shell shell, bool open = false)
         {
             this.shell = shell;
+            clicked = open;
+            pane = new Pane(notch) { Height = Room, VerticalAlignment = VerticalAlignment.Top };
             Title = "Multi-Claude";
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
@@ -637,7 +718,7 @@ namespace MultiClaude
             bubble.Click += (s, e) => shell.Menus.General(bubble);
             notch.Moved += () =>
             {
-                Bend();
+                if (backdrop != null) pane.InvalidateVisual();
                 bubbleShift.X = notch.DropCenter;
                 bubbleShift.Y = (notch.Tall - 30) / 2;
                 strip.Height = notch.Tall;
@@ -661,20 +742,20 @@ namespace MultiClaude
 
             var layers = new Grid();
             layers.Children.Add(notch);
+            layers.Children.Add(pane);
             layers.Children.Add(bubble);
             strip.Children.Add(blob);
             strip.Children.Add(chips);
             layers.Children.Add(strip);
             Content = layers;
 
-            MouseEnter += (s, e) => { folding.Stop(); Unfold(); if (!Motion.Reduced) Motion.Run(notch, Notch.BulgeProperty, 1, Motion.Base); };
+            MouseEnter += (s, e) => { folding.Stop(); Unfold(); if (!Motion.Reduced) Swell(e.GetPosition(notch).X); };
             MouseMove += (s, e) =>
             {
                 Magnify(e.GetPosition(chips).X);
-                notch.Pointer = e.GetPosition(notch).X;
-                if (!Motion.Reduced) notch.InvalidateVisual();
+                if (!Motion.Reduced) Motion.Run(notch, Notch.PointerProperty, e.GetPosition(notch).X, 260);  // le renflement suit, un peu en retard
             };
-            MouseLeave += (s, e) => { Magnify(double.NaN); Motion.Run(notch, Notch.BulgeProperty, 0, Motion.Slow); folding.Start(); };
+            MouseLeave += (s, e) => { Magnify(double.NaN); Motion.Run(notch, Notch.BulgeProperty, 0, Motion.Long, Motion.Bounce); folding.Start(); };
             PreviewMouseLeftButtonDown += (s, e) => { pressed = Pointer(); origin = Settings.Center; dragging = false; };
             PreviewMouseMove += Drag;
             PreviewMouseLeftButtonUp += Release;
@@ -684,8 +765,7 @@ namespace MultiClaude
                 callback = Native.RegisterWindowMessage("MultiClaudeAppBar");
                 HwndSource.FromHwnd(hwnd).AddHook(Hook);
                 Place(Settings.Reserve);
-                if (Look.Now.Tint != null) backdrop = new Backdrop(hwnd, Look.Now.Tint.Value, image => { notch.Behind = image; notch.InvalidateVisual(); });
-                Bend();
+                if (Look.Now.Tint != null) pane.Backdrop = backdrop = new Backdrop(hwnd, Look.Now.Tint.Value, pane.InvalidateVisual);
             };
             StateChanged += (s, e) =>
             {
@@ -722,18 +802,17 @@ namespace MultiClaude
             if (open == unfolded) return;
             unfolded = open;
             Fold();
-            notch.Wobble();
-            Motion.Run(notch, Notch.TallProperty, open ? Notch.High : Notch.Low, open ? 380 : 300,
-                open ? (IEasingFunction)new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.3 } : Motion.Out);
-            var ease = open ? (IEasingFunction)new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.6 } : Motion.Soft;
-            Motion.Run(notch, Notch.DripProperty, open ? 1 : 0, open ? 520 : 260, ease, open ? 90 : 0);
+            notch.Wobble(open && IsMouseOver ? Mouse.GetPosition(notch).X : double.NaN);
+            // En se repliant, un grand rebond couperait le contenu : le ressort retenu suffit.
+            Motion.Run(notch, Notch.TallProperty, open ? Notch.High : Notch.Low, Motion.Long, open ? Motion.Bounce : Motion.Stretch);
+            Motion.Run(notch, Notch.DripProperty, open ? 1 : 0, open ? Motion.Long : 260, open ? Motion.Bounce : Motion.Soft, open ? 90 : 0);
         }
 
         // Réglage « au clic » : le premier clic agrandit l'îlot, le suivant passe à la fenêtre du compte.
         bool clicked;
         public void Press(string key)
         {
-            if (Settings.Grow != "click" || unfolded) { shell.Show(key); return; }
+            if (Settings.Grow != "click" || unfolded) { if (IsMouseOver) notch.Wobble(Mouse.GetPosition(notch).X); shell.Show(key); return; }
             clicked = true;
             Unfold();
         }
@@ -743,6 +822,36 @@ namespace MultiClaude
         {
             Activate();
             shell.Menus.General(strip);
+        }
+
+        public FrameworkElement Bubble { get { return bubble; } }
+        public FrameworkElement Strip { get { return strip; } }
+        public bool Unfolded { get { return unfolded; } }
+
+        // Un réglage d'agrandissement vient de changer, menu ouvert : l'appliquer sans attendre sa fermeture.
+        public void Refold()
+        {
+            bool was = held;
+            held = false;
+            if (Settings.Grow == "click") clicked = unfolded;
+            Unfold();
+            held = was;
+        }
+
+        // Nouveau réglage d'animation : le montrer tout de suite.
+        public void Preview()
+        {
+            notch.Wobble();
+            foreach (var chip in byKey.Values) chip.Restart();
+            shell.Redraw();
+        }
+
+        // Nouvel effet de verre, mêmes couleurs : remplacer seulement le fond.
+        public void Reglass()
+        {
+            if (backdrop != null) backdrop.Stop();
+            pane.Backdrop = backdrop = Look.Now.Tint == null ? null : new Backdrop(hwnd, Look.Now.Tint.Value, pane.InvalidateVisual);
+            pane.InvalidateVisual();
         }
 
         public bool Shows(string key) { return chips.Children.OfType<Chip>().Any(c => c.Key == key); }
@@ -758,14 +867,20 @@ namespace MultiClaude
         void Fold()
         {
             var all = chips.Children.OfType<Chip>().ToList();
-            foreach (var chip in all)
+            for (int k = 0; k < all.Count; k++)
             {
-                chip.Brief.Mark(all.Count(c => c.App == chip.App) > 1);
-                chip.Fold(unfolded);
+                all[k].Brief.Mark(all.Count(c => c.App == all[k].App) > 1);
+                all[k].Fold(unfolded, k);
             }
         }
 
-        void Bend() { if (backdrop != null) backdrop.Fit(notch.ActualWidth > 0 ? notch.ActualWidth : Width, notch.Span, notch.Tall, notch.DropCenter); }
+        // Le bord se gonfle d'un coup sous le pointeur qui arrive.
+        void Swell(double x)
+        {
+            notch.BeginAnimation(Notch.PointerProperty, null);
+            notch.SetValue(Notch.PointerProperty, x);
+            Motion.Run(notch, Notch.BulgeProperty, 1, Motion.Long, Motion.Bounce);
+        }
 
         void Flow() { blob.Go(chips.Children.OfType<Chip>().ToList().FindIndex(c => c.Key == active)); }
 

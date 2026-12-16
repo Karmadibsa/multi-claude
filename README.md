@@ -51,6 +51,12 @@ Noir, blanc, ou verre : neutre, bleu, violet, rose ou vert. Le menu **Effet de v
 
 Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d'écran. Windows doit l'en exclure pour qu'il ne se reflète pas dans son propre verre.
 
+### Animations
+
+Le menu **Animations** règle leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
+
+Les réglages s'appliquent tout de suite et le menu reste ouvert, pour comparer facilement.
+
 ### Gestionnaire complet
 
 Le menu en console d'AI Multi-Instance reste disponible avec `python main.py`, par exemple pour supprimer un compte ou utiliser le relais automatique de Codex. Son mode d'emploi est dans le [README d'origine](https://github.com/Zoltak-Dev/ai-multi-instance#readme).

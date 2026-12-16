@@ -26,7 +26,20 @@ using Microsoft.Win32;
 namespace MultiClaude
 {
     // ------------------------------------------------------------------ Mouvement
-    // Un seul système pour toute l'application : trois durées, deux courbes, un décalage.
+    // Ressort amorti : part en douceur, dépasse sa cible, y revient en oscillant.
+    class Spring : IEasingFunction
+    {
+        readonly double damping, speed;
+        // over : dépassement (0,15 = 15 %) ; turns : oscillations pendant la durée.
+        public Spring(double over, double turns) { speed = 2 * Math.PI * turns; damping = -2 * turns * Math.Log(over); }
+        public double Ease(double t)
+        {
+            return t >= 1 ? 1 : 1 - Math.Exp(-damping * t) * (Math.Cos(speed * t) + damping / speed * Math.Sin(speed * t));
+        }
+    }
+
+    // Un seul système pour toute l'application : trois durées, deux courbes, un décalage, et deux ressorts
+    // réglables par l'utilisateur.
     static class Motion
     {
         public const int Quick = 120, Base = 220, Slow = 420, Stagger = 30;
@@ -34,14 +47,35 @@ namespace MultiClaude
         public static readonly IEasingFunction Soft = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
         // Réglage Windows « Effets d'animation » : coupé, tout s'affiche dans son état final.
-        public static bool Reduced { get { return !SystemParameters.ClientAreaAnimation; } }
+        public static bool Reduced { get { return level == 0 || !SystemParameters.ClientAreaAnimation; } }
+
+        // --- Réglages : aucune, douces, élastiques, gélatine ; et la vitesse.
+        public static readonly string[] Levels = { "Aucune", "Douces", "Élastiques", "Gélatine" }, Speeds = { "Lentes", "Normales", "Rapides" };
+        static int level = 2;
+        static double pace = 1;
+        public static IEasingFunction Bounce = Out, Stretch = Out;  // franc pour la hauteur et les icônes, retenu pour la largeur
+        public static int Long = Slow;              // durée d'un ressort
+        public static double Wave = 1, Ripple = 4;  // ampleur des ondulations continues, et de la vague d'un clic
+
+        public static void Load()
+        {
+            level = Math.Max(0, Math.Min(3, Settings.Motion));
+            pace = new[] { 1.5, 1, 0.65 }[Math.Max(0, Math.Min(2, Settings.Speed))];
+            Bounce = level < 2 ? Out : new Spring(level == 2 ? 0.17 : 0.34, level == 2 ? 1.8 : 2.7);
+            Stretch = level < 2 ? Out : new Spring(level == 2 ? 0.06 : 0.13, level == 2 ? 1.5 : 2);
+            Long = level < 2 ? 340 : level == 2 ? 780 : 1150;
+            Wave = level < 2 ? 0.8 : level == 2 ? 1.1 : 1.5;
+            Ripple = level < 2 ? 1.5 : level == 2 ? 4 : 7;
+        }
+
+        public static TimeSpan Span(double ms) { return TimeSpan.FromMilliseconds(Reduced ? 0 : ms * pace); }
 
         // Sans « From », l'animation part de la valeur affichée : elle peut être interrompue ou inversée.
         public static AnimationTimeline To(double value, int ms, IEasingFunction ease = null, int delay = 0)
         {
-            var animation = new DoubleAnimation(value, TimeSpan.FromMilliseconds(Reduced ? 0 : ms));
+            var animation = new DoubleAnimation(value, Span(ms));
             animation.EasingFunction = ease ?? Out;
-            animation.BeginTime = TimeSpan.FromMilliseconds(Reduced ? 0 : delay);
+            animation.BeginTime = Span(delay);
             return animation;
         }
 
@@ -364,6 +398,9 @@ namespace MultiClaude
 
         public static int Glass { get { return Read("Glass", 1); } set { Write("Glass", value); } }  // rang dans Depth.All
 
+        public static int Motion { get { return Read("Motion", 2); } set { Write("Motion", value); } }  // rang dans Motion.Levels
+        public static int Speed { get { return Read("Speed", 1); } set { Write("Speed", value); } }
+
         // Milieu de l'îlot, en part de la largeur d'écran.
         static double center = -1;
         public static double Center { get { return center >= 0 ? center : center = Read("Center", 500) / 1000.0; } set { center = value; } }
@@ -480,14 +517,18 @@ namespace MultiClaude
         public void Redraw() { if (last != null) Bar.Apply(last); }
 
         // Changer de style recrée l'îlot avec les nouvelles couleurs.
-        public void Restyle(string style)
+        // Changer de style recrée l'îlot avec les nouvelles couleurs ; agrandi, il le reste.
+        public void Restyle(string style, string reopen = null)
         {
+            bool open = Bar.Unfolded;
             Settings.Style = style;
             Look.Use(style);
+            Motion.Load();
             Bar.Close();
-            Bar = new Island(this);
+            Bar = new Island(this, open);
             Bar.Show();
             Redraw();
+            if (reopen != null) Bar.Dispatcher.BeginInvoke(new Action(() => Menus.Reopen(reopen)), DispatcherPriority.Loaded);
         }
 
         public void Do(string what, Dictionary<string, object> account, params object[] more)
@@ -553,6 +594,7 @@ namespace MultiClaude
 
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Look.Use(Settings.Style);
+                Motion.Load();
                 var shell = new Shell();
                 app.Startup += (s, e) =>
                 {
