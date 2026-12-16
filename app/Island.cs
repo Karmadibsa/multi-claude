@@ -1,4 +1,4 @@
-// L'îlot : une encoche noire soudée au bord haut de l'écran, avec l'icône et le quota de chaque compte.
+// L'îlot : une encoche soudée au bord haut de l'écran, avec l'icône et le quota de chaque compte.
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -75,9 +75,13 @@ namespace MultiClaude
             }
             Geometry shape = body;
             if (Drip > 0.02) shape = new CombinedGeometry(GeometryCombineMode.Union, body, Droplet((left + right) / 2, right - s, h / 2));
-            // Le liseré détache l'îlot d'un fond sombre, où le noir seul disparaîtrait.
-            context.DrawGeometry(Ui.Brush("Ground"), new Pen(Ui.Brush("Edge"), 1.5), shape);
+            if (Look.Now.Tint == null) { context.DrawGeometry(Ui.Brush("Ground"), null, shape); return; }
+            Brush glass = new SolidColorBrush(Look.Now.Tint.Value);
+            if (Behind != null) glass = new ImageBrush(Behind) { ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, ActualWidth, ActualHeight) };
+            context.DrawGeometry(glass, null, shape);
         }
+
+        public ImageSource Behind;  // l'écran flouté, pour le style verre
 
         // La goutte et le col qui la retient à l'encoche : il s'amincit quand elle s'éloigne, puis se rompt.
         Geometry Droplet(double middle, double wall, double y)
@@ -189,6 +193,9 @@ namespace MultiClaude
         public static ImageSource Get(string path)
         {
             if (path == "") return null;
+            // Les logos blancs existent aussi en version pour fond clair.
+            var light = path.Replace("altform-unplated", "altform-lightunplated");
+            if (Look.Now.Light && System.IO.File.Exists(light)) path = light;
             ImageSource image;
             if (known.TryGetValue(path, out image)) return image;
             try
@@ -263,7 +270,7 @@ namespace MultiClaude
             double from = Edge((double)GetValue(HeadProperty), false), to = Edge((double)GetValue(TailProperty), true);
             double spread = Math.Abs((double)GetValue(HeadProperty) - (double)GetValue(TailProperty));
             double tall = ActualHeight - 6 - 8 * Math.Min(1, spread), round = Math.Min(16, tall / 2);  // en s'étirant, elle s'amincit
-            context.DrawRoundedRectangle(Ui.Brush("Raised"), null, new Rect(from, (ActualHeight - tall) / 2, Math.Max(tall, to - from), tall), round, round);
+            context.DrawRoundedRectangle(Ui.Brush("Spot"), null, new Rect(from, (ActualHeight - tall) / 2, Math.Max(tall, to - from), tall), round, round);
         }
     }
 
@@ -362,7 +369,9 @@ namespace MultiClaude
             while (quotas.Children.Count > 2 * count) quotas.Children.RemoveAt(quotas.Children.Count - 1);
             while (quotas.Children.Count < 2 * count)
             {
-                quotas.Children.Add(Ui.Text("", 11.5, "Ink", true));
+                var initial = Ui.Text("", 11.5, "Ink", true);
+                Depth.Halo(initial);
+                quotas.Children.Add(initial);
                 quotas.Children.Add(new Bars { VerticalAlignment = VerticalAlignment.Center });
             }
             for (int k = 0; k < count; k++)
@@ -405,6 +414,7 @@ namespace MultiClaude
             Margin = new Thickness(0, 0, 10, 0);
             Children.Add(Ring);
             Children.Add(table);
+            Depth.Halo(table);
         }
 
         TextBlock Put(string text, int row, int column, double size, string brush, bool bold, double gap)
@@ -590,6 +600,7 @@ namespace MultiClaude
         readonly Dictionary<string, Chip> byKey = new Dictionary<string, Chip>();
         readonly Dictionary<int, string> owners = new Dictionary<int, string>();
         static readonly int Self = Process.GetCurrentProcess().Id;
+        Backdrop backdrop;
         IntPtr hwnd;
         int callback, foreground, asked, edge;
         bool registered, fullscreen, ready, unfolded, held;
@@ -626,6 +637,7 @@ namespace MultiClaude
             bubble.Click += (s, e) => shell.Menus.General(bubble);
             notch.Moved += () =>
             {
+                Bend();
                 bubbleShift.X = notch.DropCenter;
                 bubbleShift.Y = (notch.Tall - 30) / 2;
                 strip.Height = notch.Tall;
@@ -672,6 +684,8 @@ namespace MultiClaude
                 callback = Native.RegisterWindowMessage("MultiClaudeAppBar");
                 HwndSource.FromHwnd(hwnd).AddHook(Hook);
                 Place(Settings.Reserve);
+                if (Look.Now.Tint != null) backdrop = new Backdrop(hwnd, Look.Now.Tint.Value, image => { notch.Behind = image; notch.InvalidateVisual(); });
+                Bend();
             };
             StateChanged += (s, e) =>
             {
@@ -683,9 +697,16 @@ namespace MultiClaude
             Activated += (s, e) => { if (ready && Native.PointerOnTaskbar()) Summon(); };
             ContextMenu = new ContextMenu();
             ContextMenuOpening += (s, e) => { e.Handled = true; shell.Menus.General(strip); };
-            Closed += (s, e) => Release();
-            new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => WatchFullscreen(), Dispatcher).Start();
-            new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (s, e) => WatchForeground(), Dispatcher).Start();
+            var slow = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => WatchFullscreen(), Dispatcher);
+            var quick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (s, e) => WatchForeground(), Dispatcher);
+            Closed += (s, e) =>
+            {
+                slow.Stop();
+                quick.Stop();
+                folding.Stop();
+                if (backdrop != null) backdrop.Stop();
+                Release();
+            };
         }
 
         double Scale { get { var source = PresentationSource.FromVisual(this); return source == null ? 1 : source.CompositionTarget.TransformToDevice.M11; } }
@@ -743,6 +764,8 @@ namespace MultiClaude
                 chip.Fold(unfolded);
             }
         }
+
+        void Bend() { if (backdrop != null) backdrop.Fit(notch.ActualWidth > 0 ? notch.ActualWidth : Width, notch.Span, notch.Tall, notch.DropCenter); }
 
         void Flow() { blob.Go(chips.Children.OfType<Chip>().ToList().FindIndex(c => c.Key == active)); }
 
@@ -863,6 +886,7 @@ namespace MultiClaude
                 fullscreen = on;
                 Opacity = on ? 0 : 1;
                 IsHitTestVisible = !on;
+                if (backdrop != null) backdrop.Paused = on;
             }
             if (!on && !dragging) Settle(Reserved ? edge : Native.WorkArea().Top);
         }

@@ -356,6 +356,14 @@ namespace MultiClaude
             set { Write("Grow", Array.IndexOf(grows, value)); }
         }
 
+        public static string Style
+        {
+            get { using (var key = Registry.CurrentUser.OpenSubKey(Key)) return key == null ? "" : key.GetValue("Style") as string ?? ""; }
+            set { using (var key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue("Style", value); }
+        }
+
+        public static int Glass { get { return Read("Glass", 1); } set { Write("Glass", value); } }  // rang dans Depth.All
+
         // Milieu de l'îlot, en part de la largeur d'écran.
         static double center = -1;
         public static double Center { get { return center >= 0 ? center : center = Read("Center", 500) / 1000.0; } set { center = value; } }
@@ -471,6 +479,17 @@ namespace MultiClaude
 
         public void Redraw() { if (last != null) Bar.Apply(last); }
 
+        // Changer de style recrée l'îlot avec les nouvelles couleurs.
+        public void Restyle(string style)
+        {
+            Settings.Style = style;
+            Look.Use(style);
+            Bar.Close();
+            Bar = new Island(this);
+            Bar.Show();
+            Redraw();
+        }
+
         public void Do(string what, Dictionary<string, object> account, params object[] more)
         {
             var name = Ui.Str(account, "name");
@@ -533,9 +552,7 @@ namespace MultiClaude
                     if (args[i] == "--backend") { backend = Path.GetFullPath(args[i + 1]); installed = false; }  // essais
 
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                using (var stream = typeof(Program).Assembly.GetManifestResourceStream("theme.xaml"))
-                    Ui.Theme = (ResourceDictionary)XamlReader.Load(stream);
-                app.Resources.MergedDictionaries.Add(Ui.Theme);
+                Look.Use(Settings.Style);
                 var shell = new Shell();
                 app.Startup += (s, e) =>
                 {

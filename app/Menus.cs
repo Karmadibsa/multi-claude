@@ -115,6 +115,9 @@ namespace MultiClaude
             settings.Add(Item("Réserver sa place en haut de l'écran", () => shell.Bar.Place(!shell.Bar.Reserved), shell.Bar.Reserved));
             settings.Add(Item("Recentrer l'îlot", shell.Bar.Recenter));
             settings.Add(Item("Lancer au démarrage de Windows", () => Settings.AtStartup = !Settings.AtStartup, Settings.AtStartup));
+            items.Add(Group("Style", Look.All.Select(look => (Control)Item(look.Label, () => shell.Restyle(look.Key), look == Look.Now))));
+            if (Look.Now.Tint != null)
+                items.Add(Group("Effet de verre", Depth.All.Select((depth, rank) => (Control)Item(depth.Label, () => { Settings.Glass = rank; shell.Restyle(Look.Now.Key); }, depth == Depth.Now))));
             items.Add(Group("Réglages", settings));
             items.Add(Line());
             items.Add(Item("Quitter Multi-Claude", shell.Quit));
@@ -163,7 +166,7 @@ namespace MultiClaude
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             card = new Border
             {
-                Background = Ui.Brush("Surface"), BorderBrush = Ui.Brush("Edge"), BorderThickness = new Thickness(1),
+                Background = Ui.Brush("Surface"),
                 CornerRadius = new CornerRadius(14), Padding = new Thickness(16, 12, 16, 12), Margin = new Thickness(Shadow), MaxWidth = width,
                 Opacity = 0, RenderTransform = slide,
                 Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 4, Direction = 270, Opacity = 0.45, Color = Colors.Black },
