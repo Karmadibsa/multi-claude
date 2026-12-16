@@ -91,6 +91,9 @@ _exe_cache: dict[str, Path | None] = {}
 
 def _app_dir() -> Path:
     """Directory holding state files. Frozen exe: next to .exe. Source: next to engine.py."""
+    home = os.environ.get("AI_MULTI_INSTANCE_HOME")  # set by backend.py to reuse another install's profiles
+    if home:
+        return Path(home).resolve()
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent

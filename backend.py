@@ -1,0 +1,537 @@
+"""Moteur de MultiClaude.exe : lit les quotas, ouvre et ferme les comptes.
+
+Dialogue avec l'application par lignes JSON : commandes sur l'entrée, état sur la sortie.
+
+    python backend.py                                  lancé par MultiClaude.exe
+    python backend.py --sign-in <claude|codex> <nom>   connexion, dans une console
+
+Les profils sont ceux de ce dossier ou, s'il n'en a pas, ceux de l'installation du Bureau.
+Pour imposer un dossier : variable AI_MULTI_INSTANCE_HOME.
+"""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from queue import Empty, SimpleQueue
+
+HERE = Path(__file__).resolve().parent
+HOME_VAR = "AI_MULTI_INSTANCE_HOME"
+
+
+def _known_folder(csidl: int) -> str:
+    buffer = ctypes.create_unicode_buffer(260)
+    return buffer.value if ctypes.windll.shell32.SHGetFolderPathW(None, csidl, None, 0, buffer) == 0 else ""
+
+
+def _has_profiles(folder: Path) -> bool:
+    return any(any((folder / name).glob("*/")) for name in ("ClaudeProfiles", "CodexProfiles"))
+
+
+def _prepare_environment() -> Path:
+    # Un profil Claude isolé redéfinit LOCALAPPDATA pour ses processus enfants. Lancée depuis
+    # son terminal, la fenêtre chercherait sinon l'instance principale au mauvais endroit.
+    local = _known_folder(0x1C)
+    if not local or ".localappdata" in local.lower():
+        local = str(Path.home() / "AppData" / "Local")
+    os.environ["LOCALAPPDATA"] = local
+    home = os.environ.pop(HOME_VAR, "")
+    if not home:
+        desktop = Path(_known_folder(0x10) or Path.home() / "Desktop") / "ai-multi-instance"
+        home = str(desktop if not _has_profiles(HERE) and _has_profiles(desktop) else HERE)
+    return Path(home).resolve()
+
+
+DATA_HOME = _prepare_environment()
+sys.path.insert(0, str(HERE))
+os.environ[HOME_VAR] = str(DATA_HOME)
+import activity  # noqa: E402
+import engine  # noqa: E402
+import main as manager  # noqa: E402
+import usage  # noqa: E402
+
+del os.environ[HOME_VAR]  # ne pas le transmettre aux applications lancées
+
+QUOTA_SECONDS = 300
+SCAN_SECONDS = 15
+ACTIVITY_SECONDS = 2
+AGY = ("antigravity", None)
+DISPLAY = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
+LABELS = engine.RUNTIME_DIR / "labels.json"  # noms d'affichage ; les dossiers des profils ne bougent pas
+Key = tuple  # (clé de l'application, nom du profil ou None pour l'instance principale)
+
+ERRORS = {
+    "not signed in": "non connecté",
+    "login data locked — close the instance and reload": "session verrouillée : ferme cette fenêtre puis actualise",
+    "login data unreadable": "session illisible",
+    "session expired or invalid — sign in again": "session expirée",
+    "access denied": "accès refusé",
+    "too many requests — try again later": "trop de requêtes, nouvel essai bientôt",
+    "network unavailable": "réseau indisponible",
+}
+
+
+def remaining(used: float) -> int:
+    return round(max(0, min(100, 100 - used)))
+
+
+def countdown(iso: str) -> str:
+    seconds = usage._reset_seconds(iso)
+    return "" if seconds is None else span(seconds)
+
+
+def span(seconds: float) -> str:
+    if seconds <= 0:
+        return "maintenant"
+    hours, minutes = divmod(int(seconds) // 60, 60)
+    days, hours = divmod(hours, 24)
+    if days:
+        return f"{days} j {hours} h"
+    return f"{hours} h {minutes:02d}" if hours else f"{max(1, minutes)} min"
+
+
+def window_label(label: str) -> str:
+    return label[:-1] + "j" if label.endswith("d") and label[:-1].isdigit() else label
+
+
+def ago(seconds: float) -> str:
+    return "à l'instant" if seconds < 60 else f"il y a {int(seconds // 60)} min"
+
+
+class Backend:
+    def __init__(self, emit) -> None:
+        self.emit = emit
+        self.messages: SimpleQueue = SimpleQueue()
+        self.actions = ThreadPoolExecutor(max_workers=1)  # engine garde une application « courante » globale
+        self.scan_lock = threading.Lock()
+        self.running: dict[Key, list[int]] = {}  # processus de chaque compte ouvert
+        self.labels = self.load_labels()
+        self.icons: dict[str, str] = {}  # application -> fichier où lire son icône
+        self.work: dict[Key, dict[str, int]] = {}  # sessions busy / waiting / idle de chaque compte
+        self.agy = activity.Antigravity(os.environ["LOCALAPPDATA"], engine.RUNTIME_DIR / "antigravity.json")
+        self.codex_main: str | None = None
+        self.interrupted = False
+        self.fetching = False
+        self.next_fetch = self.next_scan = 0.0
+        self.last_fetch: float | None = None
+        self.status = {"text": "", "level": "info", "id": 0}
+        self.question: dict | None = None
+        self.answer = None
+        self.sent = ""
+
+    def say(self, text: str, level: str = "info") -> None:
+        self.messages.put(("status", text, level))
+
+    # --- Lecture --- #
+    def rows(self) -> list[Key]:
+        rows: list[Key] = []
+        for app in engine.APPS.values():
+            names = [p.name for p in engine.list_profiles(DATA_HOME / app.profiles_dirname)]
+            rows.append((app.key, None))
+            rows += [(app.key, name) for name in sorted(names, key=str.casefold)
+                     if app is not engine.CODEX or name != self.codex_main]
+        return rows
+
+    def result(self, key: Key) -> usage.ProfileUsage | None:
+        name = self.codex_main if key == ("codex", None) else key[1]
+        entry = manager._menu_usage.get((engine.APPS[key[0]], name))
+        return entry[1] if entry else None
+
+    @staticmethod
+    def load_labels() -> dict[str, str]:
+        try:
+            data = json.loads(LABELS.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in data.items() if isinstance(v, str) and v} if isinstance(data, dict) else {}
+
+    def alias(self, key: Key) -> str:
+        return self.labels.get(f"{key[0]}|{key[1] or ''}", "")
+
+    def label(self, key: Key) -> str:
+        return self.alias(key) or self.original(key)
+
+    def original(self, key: Key) -> str:
+        if key == AGY:
+            return "Antigravity"
+        if key[1] is not None:
+            return key[1]
+        return f"Principal, {self.codex_main}" if key[0] == "codex" and self.codex_main else "Principal"
+
+    def targets(self, app: engine.App) -> tuple[Path, str | None, dict]:
+        root = DATA_HOME / app.profiles_dirname
+        profile = engine.main_codex_profile(root) if app is engine.CODEX else None
+        return root, profile, manager._usage_targets(app, root, [p.name for p in engine.list_profiles(root)], profile)
+
+    def restore_quotas(self) -> None:
+        """Affiche tout de suite les derniers quotas connus, avant la première requête."""
+        for app in engine.APPS.values():
+            try:
+                root, profile, targets = self.targets(app)
+                manager._publish_usage(app, root, profile, usage.load_quotas(app.key, targets), float("-inf"))
+            except (OSError, RuntimeError, ValueError):
+                pass
+
+    def fetch(self) -> None:
+        if self.fetching:
+            return
+        self.fetching = True
+        self.next_fetch = time.monotonic() + QUOTA_SECONDS
+
+        def one(app: engine.App) -> None:
+            try:
+                root, profile, targets = self.targets(app)
+                names, started = list(targets), time.monotonic()
+                for index, result in usage.fetch_as_ready(list(targets.values()), app.key):
+                    manager._publish_usage(app, root, profile, {names[index]: result}, started)
+            except (OSError, RuntimeError, ValueError):
+                self.say(f"Quotas {app.display} illisibles, nouvel essai dans 5 min.", "error")
+
+        def both() -> None:
+            threads = [threading.Thread(target=one, args=(app,), daemon=True) for app in engine.APPS.values()]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.messages.put(("fetched",))
+
+        threading.Thread(target=both, daemon=True).start()
+
+    def scan(self) -> None:
+        self.next_scan = time.monotonic() + SCAN_SECONDS
+
+        def work() -> None:
+            with self.scan_lock:
+                try:
+                    found = engine.all_running_instances()
+                    codex_main = engine.main_codex_profile(DATA_HOME / engine.CODEX.profiles_dirname)
+                except (OSError, RuntimeError):
+                    return
+                backup = engine.backup_dir(engine.CLAUDE)
+                running = {(app.key, name): pids for app, (names, _) in found.items() for name, pids in names.items()}
+                running |= {(app.key, None): pids for app, (_, pids) in found.items() if pids}
+                self.messages.put(("scanned", running, codex_main, backup is not None and backup.is_dir()))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def find_icons(self) -> None:
+        """Les icônes des applications installées : le logo du paquet Windows, sinon celui du programme."""
+        icons = {AGY[0]: str(self.agy.exe)} if self.agy.installed else {}
+        for app in engine.APPS.values():
+            try:
+                exe = engine.find_app_exe(app=app)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                exe = None
+            if exe is not None:
+                logo = exe.parent.parent / "Assets" / "Square44x44Logo.targetsize-64_altform-unplated.png"
+                icons[app.key] = str(logo if logo.is_file() else exe)
+        self.messages.put(("icons", icons))
+
+    def watch(self) -> None:
+        """Toutes les 2 s : qui travaille, et les quotas d'Antigravity quand ils sont dus."""
+        codex: dict[Key, activity.CodexTasks] = {}
+        reading: threading.Thread | None = None
+        while True:
+            try:
+                now = activity.processes()
+                work: dict[Key, dict[str, int]] = {
+                    ("claude", name): counts for name, counts in activity.claude_sessions(
+                        DATA_HOME / engine.CLAUDE.profiles_dirname, now).items()}
+                for key in [key for key in self.running if key[0] == "codex"]:
+                    home = (engine.codex_main_home() if key[1] is None
+                            else DATA_HOME / engine.CODEX.profiles_dirname / key[1] / ".codex")
+                    busy = codex.setdefault(key, activity.CodexTasks(home)).busy()
+                    work[key] = {"busy": busy, "waiting": 0, "idle": 0 if busy else 1}
+                self.agy.watch(now)
+                if self.agy.installed and self.agy.due() and (reading is None or not reading.is_alive()):
+                    reading = threading.Thread(target=self.agy.read, args=(now,), daemon=True)
+                    reading.start()
+                self.messages.put(("work", work))
+            except (OSError, RuntimeError, ValueError):
+                pass  # un fichier a changé pendant la lecture : on recommence au prochain passage
+            time.sleep(ACTIVITY_SECONDS)
+
+    def working(self, key: Key) -> dict:
+        counts = self.work.get(key) if key in self.running else None
+        return {"busy": 0, "waiting": 0, "idle": 0, **(counts or {})}
+
+    def antigravity(self) -> dict:
+        limits, opened = self.agy.current(), bool(self.agy.pids)
+        issue = "" if limits else self.agy.issue or ("" if opened else "ouvre Antigravity pour lire ses quotas")
+        old = limits and (not opened or time.time() - self.agy.checked_at > 2 * QUOTA_SECONDS)
+        return {
+            "app": AGY[0], "icon": self.icons.get(AGY[0], ""), "name": None, "label": self.label(AGY), "original": self.original(AGY),
+            "short": self.label(AGY), "pids": self.agy.pids, "running": opened,
+            "loading": opened and not limits and not issue, "issue": issue, "signed_out": False,
+            "stale": time.strftime("Relevé à %H:%M le %d/%m", time.localtime(self.agy.checked_at)) if old else "",
+            "limits": [{"group": limit["group"], "label": limit["label"], "left": limit["left"], "main": True,
+                        "reset": span(limit["resets"] - time.time()) if limit["resets"] else ""} for limit in limits],
+            "busy": 0, "waiting": 0, "idle": 0,
+        }
+
+    def account(self, key: Key) -> dict:
+        result = self.result(key)
+        ok = result is not None and result.ok
+        issue = "" if result is None or ok else ERRORS.get(result.error, result.error or "quota illisible")
+        old = ok and time.time() - result.checked_at > 2 * QUOTA_SECONDS
+        return {
+            "app": key[0], "name": key[1], "label": self.label(key), "original": self.original(key),
+            "pids": self.running.get(key, []),
+            "icon": self.icons.get(key[0], ""),
+            "short": self.alias(key) or key[1] or (self.codex_main if key[0] == "codex" else None) or engine.APPS[key[0]].display,
+            "running": key in self.running, "loading": result is None, "issue": issue,
+            "signed_out": bool(result is not None and result.login_issue),
+            "stale": time.strftime("Relevé à %H:%M le %d/%m", time.localtime(result.checked_at)) if old else "",
+            "limits": [{"label": window_label(name), "left": remaining(used), "reset": countdown(reset),
+                        "main": name[:-1].isdigit()} for name, used, reset in result.rows] if ok else [],
+            **self.working(key),
+        }
+
+    def state(self) -> dict:
+        rows = self.rows()
+        fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
+                 "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
+        return {"fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+                "question": self.question,
+                "apps": [{"key": app.key, "display": app.display,
+                          "accounts": [self.account(key) for key in rows if key[0] == app.key]}
+                         for app in engine.APPS.values()]
+                + ([{"key": AGY[0], "display": "Antigravity", "accounts": [self.antigravity()]}]
+                   if self.agy.installed else [])}
+
+    # --- Boucle --- #
+    def run(self) -> None:
+        threading.Thread(target=self.restore_quotas, daemon=True).start()
+        threading.Thread(target=self.watch, daemon=True).start()
+        threading.Thread(target=self.find_icons, daemon=True).start()
+        while True:
+            try:
+                self.handle(*self.messages.get(timeout=0.5))
+                while True:
+                    self.handle(*self.messages.get_nowait())
+            except Empty:
+                pass
+            now = time.monotonic()
+            if now >= self.next_scan:
+                self.scan()
+            if now >= self.next_fetch or self.reset_passed(now):
+                self.fetch()
+            state = json.dumps(self.state(), ensure_ascii=False)
+            if state != self.sent:
+                self.sent = state
+                self.emit(state)
+
+    def reset_passed(self, now: float) -> bool:
+        """Une limite vient de se remettre à zéro : relire sans attendre les 5 minutes."""
+        if self.last_fetch is None or now - self.last_fetch < 60:
+            return False
+        left = [usage._reset_seconds(reset) for key in self.rows() if (result := self.result(key))
+                for _, _, reset in result.rows]
+        return any(seconds is not None and seconds <= 0 for seconds in left)
+
+    def handle(self, kind: str, *data) -> None:
+        if kind == "status":
+            self.status = {"text": data[0], "level": data[1], "id": self.status["id"] + 1}
+        elif kind == "scanned":
+            self.running, self.codex_main, self.interrupted = data
+        elif kind == "icons":
+            self.icons = data[0]
+        elif kind == "work":
+            self.work = data[0]
+        elif kind == "fetched":
+            self.fetching, self.last_fetch = False, time.monotonic()
+        elif kind == "ask":
+            self.question, self.answer = data
+        elif kind == "refresh":
+            self.next_fetch = self.next_scan = 0.0
+        elif kind == "changed":
+            self.next_scan = 0.0
+        elif kind == "command":
+            self.command(data[0])
+
+    def command(self, order: dict) -> None:
+        kind, app_key, name = order.get("do"), order.get("app"), order.get("name")
+        if kind == "refresh":
+            self.agy.next_read = 0.0
+            self.handle("refresh")
+        elif kind == "scan":
+            self.next_scan = 0.0
+        elif kind == "answer" and self.answer is not None:
+            answer, self.question, self.answer = self.answer, None, None
+            answer(order.get("ok") is True)
+        elif kind == "menu":
+            self.console(str(HERE / "main.py"))
+        elif app_key in engine.APPS and kind in ("open", "close", "login", "new"):
+            getattr(self, f"do_{kind}")(app_key, name)
+        elif app_key == AGY[0] and kind in ("open", "close"):
+            threading.Thread(target=self.open_antigravity if kind == "open" else self.close_antigravity,
+                             daemon=True).start()
+        elif app_key in DISPLAY and kind == "rename":
+            self.rename((app_key, name), str(order.get("label") or ""))
+
+    # --- Actions --- #
+    def open_antigravity(self) -> None:
+        label = self.label(AGY)
+        try:
+            subprocess.Popen([str(self.agy.exe)], creationflags=engine.DETACHED_FLAGS, close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            self.say(str(error), "error")
+        else:
+            self.say(f"{label} est ouvert", "ok")
+
+    def close_antigravity(self) -> None:
+        """Demande la fermeture comme un clic sur la croix : Antigravity peut proposer d'enregistrer."""
+        label = self.label(AGY)
+        self.say(f"Fermeture de {label}…")
+        for pid in list(self.agy.main):
+            subprocess.run(["taskkill", "/PID", str(pid)], capture_output=True, creationflags=engine.NO_WINDOW)
+        for _ in range(16):
+            time.sleep(0.5)
+            if not self.agy.pids:
+                self.say(f"{label} est fermé", "ok")
+                return
+        self.say(f"{label} est encore ouvert : regarde s'il pose une question.", "error")
+
+    def run_action(self, app_key: str, doing: str, work) -> None:
+        self.say(doing)
+
+        def job() -> None:
+            try:
+                engine.set_app(engine.APPS[app_key], persist=False)
+                self.say(work(), "ok")
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                self.say(str(error), "error")
+            finally:
+                self.messages.put(("changed",))
+
+        self.actions.submit(job)
+
+    def ask(self, app_key: str, name: str, text: str, yes: str) -> bool:
+        """Pose une question dans l'application et attend la réponse, depuis le fil des actions."""
+        answered, answer = threading.Event(), []
+        self.messages.put(("ask", {"app": app_key, "name": name, "text": text, "yes": yes},
+                           lambda ok: (answer.append(ok), answered.set())))
+        answered.wait()
+        return answer[0]
+
+    def do_open(self, app_key: str, name: str | None) -> None:
+        label = self.label((app_key, name))
+
+        def work() -> str:
+            if name is None:
+                engine.launch_main()
+            elif not engine.launch_account(name, confirm_restart=lambda _pids: self.ask(
+                    app_key, name, "La fenêtre Codex principale va redémarrer avec ce compte.", "Redémarrer")):
+                return "Annulé"
+            return f"{label} est ouvert"
+
+        self.run_action(app_key, f"Ouverture de {label}…", work)
+
+    def do_close(self, app_key: str, name: str | None) -> None:
+        label = self.label((app_key, name))
+        self.run_action(app_key, f"Fermeture de {label}…", lambda: (
+            f"{label} est fermé" if engine.close_instances(engine.APPS[app_key], None if name is None else [name])
+            else f"{label} était déjà fermé"))
+
+    def rename(self, key: Key, label: str) -> None:
+        """Change le nom affiché, même compte ouvert. Un nom vide rend le nom d'origine."""
+        label = " ".join(label.split())[:40]
+        if label and any(self.label(other).casefold() == label.casefold()
+                         for other in [*self.rows(), AGY] if other != key and other[0] == key[0]):
+            self.say(f"{label} est déjà pris.", "error")
+            return
+        labels = dict(self.labels)
+        labels.pop(f"{key[0]}|{key[1] or ''}", None)
+        if label and label != self.original(key):
+            labels[f"{key[0]}|{key[1] or ''}"] = label
+        try:
+            LABELS.parent.mkdir(parents=True, exist_ok=True)
+            engine._write_atomic(LABELS, json.dumps(labels, ensure_ascii=False, indent=2).encode("utf-8"))
+        except OSError as error:
+            self.say(f"Nom non enregistré : {error}", "error")
+            return
+        self.labels = labels
+        self.say(f"Compte renommé : {self.label(key)}", "ok")
+
+    def do_login(self, app_key: str, name: str | None) -> None:
+        if name is None:
+            self.say("Connecte-toi directement dans l'application.")
+            return
+        self.say("Suis les étapes dans la console qui s'ouvre.")
+        self.console(str(Path(__file__).resolve()), "--sign-in", app_key, name)
+
+    def do_new(self, app_key: str, name: str | None) -> None:
+        name = (name or "").strip()
+        if not engine.valid_profile_name(name):
+            self.say('Nom invalide. Évite < > : " / \\ | ? *', "error")
+        elif (DATA_HOME / engine.APPS[app_key].profiles_dirname / name).exists():
+            self.say(f"{name} existe déjà.", "error")
+        else:
+            def work() -> str:
+                engine.create_profile(name)
+                self.console(str(Path(__file__).resolve()), "--sign-in", app_key, name)
+                return f"{name} est créé. Connecte-le dans la console."
+
+            self.run_action(app_key, f"Création de {name}…", work)
+
+    def console(self, *args: str) -> None:
+        python = Path(sys.executable).with_name("python.exe")
+        process = subprocess.Popen([str(python if python.exists() else sys.executable), *args], cwd=HERE,
+                                   env={**os.environ, HOME_VAR: str(DATA_HOME)},
+                                   creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+        def wait() -> None:
+            process.wait()
+            self.messages.put(("refresh",))  # un compte a pu être connecté ou remplacé
+
+        threading.Thread(target=wait, daemon=True).start()
+
+def sign_in(app_key: str, name: str) -> int:
+    """Réutilise la connexion du gestionnaire, qui met de côté puis restaure la session principale."""
+    manager._enable_ansi()
+    sys.stdout.reconfigure(encoding="utf-8")
+    engine.initialize_runtime()
+    engine.set_app(engine.APPS[app_key], persist=False)
+    if not manager._recover_interrupted():
+        return 1
+    state = manager.State()
+    manager.sign_in_profile(name, state)
+    if state.status:
+        manager.pause(f"\n  {state.status}\n  [Entrée] ")
+    return 0
+
+
+def run() -> int:
+    if len(sys.argv) == 4 and sys.argv[1] == "--sign-in" and sys.argv[2] in engine.APPS:
+        return sign_in(sys.argv[2], sys.argv[3])
+    engine.initialize_runtime()
+    output = sys.stdout.buffer
+
+    def emit(line: str) -> None:
+        output.write(line.encode("utf-8") + b"\n")
+        output.flush()
+
+    backend = Backend(emit)
+
+    def listen() -> None:
+        for line in sys.stdin.buffer:
+            try:
+                backend.messages.put(("command", json.loads(line.decode("utf-8-sig"))))
+            except ValueError:
+                pass
+        os._exit(0)  # l'application est fermée
+
+    threading.Thread(target=listen, daemon=True).start()
+    backend.run()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

@@ -1,0 +1,558 @@
+// MultiClaude.exe : un îlot en haut de l'écran (Island.cs) avec le quota de chaque compte,
+// et de petits menus (Menus.cs) pour ouvrir, fermer et connecter les comptes.
+// L'interface ne fait qu'afficher : backend.py lit les quotas et agit sur les applications.
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+namespace MultiClaude
+{
+    // ------------------------------------------------------------------ Mouvement
+    // Un seul système pour toute l'application : trois durées, deux courbes, un décalage.
+    static class Motion
+    {
+        public const int Quick = 120, Base = 220, Slow = 420, Stagger = 30;
+        public static readonly IEasingFunction Out = new QuinticEase { EasingMode = EasingMode.EaseOut };
+        public static readonly IEasingFunction Soft = new CubicEase { EasingMode = EasingMode.EaseInOut };
+
+        // Réglage Windows « Effets d'animation » : coupé, tout s'affiche dans son état final.
+        public static bool Reduced { get { return !SystemParameters.ClientAreaAnimation; } }
+
+        // Sans « From », l'animation part de la valeur affichée : elle peut être interrompue ou inversée.
+        public static AnimationTimeline To(double value, int ms, IEasingFunction ease = null, int delay = 0)
+        {
+            var animation = new DoubleAnimation(value, TimeSpan.FromMilliseconds(Reduced ? 0 : ms));
+            animation.EasingFunction = ease ?? Out;
+            animation.BeginTime = TimeSpan.FromMilliseconds(Reduced ? 0 : delay);
+            return animation;
+        }
+
+        public static void Run(Animatable target, DependencyProperty property, double value, int ms,
+                               IEasingFunction ease = null, int delay = 0, EventHandler done = null)
+        {
+            var animation = To(value, ms, ease, delay);
+            if (done != null) animation.Completed += done;
+            target.BeginAnimation(property, animation);
+        }
+
+        public static void Run(UIElement target, DependencyProperty property, double value, int ms,
+                               IEasingFunction ease = null, int delay = 0, EventHandler done = null)
+        {
+            var animation = To(value, ms, ease, delay);
+            if (done != null) animation.Completed += done;
+            target.BeginAnimation(property, animation);
+        }
+    }
+
+    // ------------------------------------------------------------------ Outils
+    static class Ui
+    {
+        public static ResourceDictionary Theme;
+        public static Brush Brush(string key) { return (Brush)Theme[key]; }
+        public static Style Style(string key) { return (Style)Theme[key]; }
+        public static FontFamily Font(string key) { return (FontFamily)Theme[key]; }
+
+        public static string Accent(string app) { return app == "codex" ? "Codex" : app == "antigravity" ? "Antigravity" : "Claude"; }
+
+        // Ce que fait le compte, en deux mots : « travaille », « attend ta réponse », « au repos ».
+        public static string Doing(Dictionary<string, object> account)
+        {
+            if (Int(account, "waiting") > 0) return "attend ta réponse";
+            int busy = Int(account, "busy");
+            if (busy > 0) return busy == 1 ? "travaille" : "travaille ×" + busy;
+            return Int(account, "idle") > 0 ? "au repos" : "";
+        }
+
+        public static Brush Level(int left)
+        {
+            return Brush(left < 20 ? "Empty" : left <= 50 ? "Low" : "Plenty");
+        }
+
+        public static TextBlock Text(string text, double size, string brush = "Ink", bool strong = false)
+        {
+            var block = new TextBlock
+            {
+                Text = text, FontSize = size, Foreground = Brush(brush), FontFamily = Font("Text"),
+                FontWeight = strong ? FontWeights.SemiBold : FontWeights.Normal,
+                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            };
+            System.Windows.Documents.Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
+            return block;
+        }
+
+        public static Button Button(string text, string style, RoutedEventHandler click, string name = null)
+        {
+            var button = new Button { Content = text, Style = Style(style) };
+            System.Windows.Automation.AutomationProperties.SetName(button, name ?? text);
+            button.Click += click;
+            return button;
+        }
+
+        // Une limite à 0 % rend les autres inutiles jusqu'à sa remise à zéro : renvoie ce délai, sinon null.
+        public static string Exhausted(IEnumerable<Dictionary<string, object>> limits)
+        {
+            // Plusieurs quotas indépendants (Antigravity) : épuisé seulement si tous le sont.
+            string first = null;
+            foreach (var family in limits.Where(l => Flag(l, "main")).GroupBy(l => Str(l, "group")))
+            {
+                var empty = family.LastOrDefault(l => Int(l, "left") <= 0);
+                if (empty == null) return null;
+                first = first ?? Str(empty, "reset");
+            }
+            return first;
+        }
+
+        // « Gemini 5 h » quand l'application a plusieurs quotas, « 5 h » sinon.
+        public static string Title(Dictionary<string, object> limit)
+        {
+            var family = Str(limit, "group");
+            return (family == "" ? "" : family + " ") + Pretty(Str(limit, "label"));
+        }
+
+        public static string Pretty(string label)
+        {
+            if (label.Length > 1 && char.IsDigit(label[0]) && (label.EndsWith("h") || label.EndsWith("j")))
+                return label.Substring(0, label.Length - 1) + " " + label.Substring(label.Length - 1);
+            return label;
+        }
+
+        public static Dictionary<string, object> Map(object value) { return value as Dictionary<string, object>; }
+        public static string Str(Dictionary<string, object> map, string key)
+        {
+            object value;
+            return map != null && map.TryGetValue(key, out value) && value != null ? value.ToString() : "";
+        }
+        public static bool Flag(Dictionary<string, object> map, string key)
+        {
+            object value;
+            return map != null && map.TryGetValue(key, out value) && value is bool && (bool)value;
+        }
+        public static int Int(Dictionary<string, object> map, string key)
+        {
+            object value;
+            return map != null && map.TryGetValue(key, out value) && value != null ? Convert.ToInt32(value) : 0;
+        }
+        public static IEnumerable<Dictionary<string, object>> List(Dictionary<string, object> map, string key)
+        {
+            object value;
+            if (map == null || !map.TryGetValue(key, out value) || !(value is IEnumerable)) yield break;
+            foreach (var item in (IEnumerable)value)
+                if (item is Dictionary<string, object>) yield return (Dictionary<string, object>)item;
+        }
+    }
+
+    // ------------------------------------------------------------------ Moteur Python
+    class Engine
+    {
+        readonly Action<Dictionary<string, object>> receive;
+        readonly string script;
+        Process process;
+        bool stopping;
+        readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 16 * 1024 * 1024 };
+
+        public Engine(string script, Action<Dictionary<string, object>> receive)
+        {
+            this.script = script;
+            this.receive = receive;
+        }
+
+        public void Start()
+        {
+            var info = new ProcessStartInfo(FindPython(), "-X utf8 \"" + script + "\"")
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
+                RedirectStandardOutput = true, StandardOutputEncoding = new UTF8Encoding(false),
+                WorkingDirectory = Path.GetDirectoryName(script),
+            };
+            process = Process.Start(info);
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            var running = process;
+            new Thread(() =>
+            {
+                string line;
+                while ((line = running.StandardOutput.ReadLine()) != null)
+                {
+                    Dictionary<string, object> state;
+                    try { state = json.DeserializeObject(line) as Dictionary<string, object>; }
+                    catch (ArgumentException) { continue; }
+                    if (state != null) dispatcher.BeginInvoke(receive, state);
+                }
+                if (stopping) return;
+                // Le moteur s'est arrêté : le relancer, sans boucler si Python manque.
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    var notice = new Dictionary<string, object>();
+                    notice["engine_down"] = true;
+                    receive(notice);
+                }));
+                Thread.Sleep(4000);
+                if (!stopping) dispatcher.BeginInvoke(new Action(Start));
+            }) { IsBackground = true }.Start();
+        }
+
+        static string FindPython()
+        {
+            foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+            {
+                try
+                {
+                    var candidate = Path.Combine(folder.Trim(), "python.exe");
+                    if (File.Exists(candidate) && !candidate.Contains("WindowsApps")) return candidate;
+                }
+                catch (ArgumentException) { }
+            }
+            return "python.exe";
+        }
+
+        public void Send(params object[] pairs)
+        {
+            var order = new Dictionary<string, object>();
+            for (int i = 0; i + 1 < pairs.Length; i += 2) order[(string)pairs[i]] = pairs[i + 1];
+            try
+            {
+                process.StandardInput.WriteLine(json.Serialize(order));
+                process.StandardInput.Flush();
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is InvalidOperationException)) throw;
+            }
+        }
+
+        public void Stop()
+        {
+            stopping = true;
+            try { process.StandardInput.Close(); if (!process.WaitForExit(1500)) process.Kill(); }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is InvalidOperationException || error is System.ComponentModel.Win32Exception)) throw;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Windows
+    static class Native
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT { public int X, Y; }
+        [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct APPBARDATA
+        {
+            public int cbSize; public IntPtr hWnd; public int uCallbackMessage; public int uEdge;
+            public RECT rc; public IntPtr lParam;
+        }
+
+        public const int ABM_NEW = 0, ABM_REMOVE = 1, ABM_QUERYPOS = 2, ABM_SETPOS = 3;
+        public const int ABN_POSCHANGED = 1, ABN_FULLSCREENAPP = 2, ABE_TOP = 1;
+
+        [DllImport("shell32.dll")] public static extern IntPtr SHAppBarMessage(int message, ref APPBARDATA data);
+        [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int RegisterWindowMessage(string name);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, int flags);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
+        [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+        [DllImport("user32.dll")] public static extern bool SystemParametersInfo(int action, int param, ref RECT rect, int winIni);
+        [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
+
+        public static readonly IntPtr Topmost = new IntPtr(-1), NotTopmost = new IntPtr(-2);
+        public const int NoActivate = 0x10, NoMove = 0x2, NoSize = 0x1;
+
+        delegate bool Each(IntPtr hWnd, IntPtr data);
+        [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int command);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, int relation);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hWnd, int which);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder name, int size);
+
+        // Passe au premier plan la fenêtre la plus récente de ces processus ; faux s'il n'y en a pas de visible.
+        public static bool BringForward(ICollection<int> pids)
+        {
+            IntPtr found = IntPtr.Zero;
+            EnumWindows((window, data) =>
+            {
+                int pid;
+                GetWindowThreadProcessId(window, out pid);
+                if (!pids.Contains(pid) || !IsWindowVisible(window) || GetWindow(window, 4) != IntPtr.Zero || GetWindowTextLength(window) == 0) return true;
+                found = window;
+                return false;
+            }, IntPtr.Zero);
+            if (found == IntPtr.Zero) return false;
+            if (IsIconic(found)) ShowWindow(found, 9);
+            return SetForegroundWindow(found);
+        }
+
+        public static bool PointerOnTaskbar()
+        {
+            POINT point;
+            GetCursorPos(out point);
+            var name = new StringBuilder(64);
+            GetClassName(GetAncestor(WindowFromPoint(point), 2), name, name.Capacity);
+            return name.ToString() == "Shell_TrayWnd" || name.ToString() == "Shell_SecondaryTrayWnd";
+        }
+
+        public static RECT WorkArea()
+        {
+            var rect = new RECT();
+            SystemParametersInfo(0x30, 0, ref rect, 0);
+            return rect;
+        }
+    }
+
+    static class Settings
+    {
+        const string Key = @"Software\MultiClaude";
+        const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        static int Read(string name, int missing)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(Key))
+            {
+                var value = key == null ? null : key.GetValue(name);
+                return value is int ? (int)value : missing;
+            }
+        }
+
+        static void Write(string name, int value)
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue(name, value);
+        }
+
+        public static bool Reserve { get { return Read("Overlay", 1) == 0; } set { Write("Overlay", value ? 0 : 1); } }
+        // Quand l'îlot s'agrandit : au clic (par défaut), au survol, jamais, toujours.
+        static readonly string[] grows = { "click", "hover", "never", "always" };
+        public static string Grow
+        {
+            get { int at = Read("Grow", 0); return at >= 0 && at < grows.Length ? grows[at] : grows[0]; }
+            set { Write("Grow", Array.IndexOf(grows, value)); }
+        }
+
+        // Milieu de l'îlot, en part de la largeur d'écran.
+        static double center = -1;
+        public static double Center { get { return center >= 0 ? center : center = Read("Center", 500) / 1000.0; } set { center = value; } }
+        public static void SaveCenter() { Write("Center", (int)Math.Round(Center * 1000)); }
+
+        // Présence d'un compte dans l'îlot : « open » (si sa fenêtre est ouverte, par défaut), « always », « never ».
+        public static string BarMode(string account)
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(Key + @"\Bar"))
+            {
+                var value = key == null ? null : key.GetValue(account) as string;
+                return value == "always" || value == "never" ? value : "open";
+            }
+        }
+
+        public static void SetBarMode(string account, string mode)
+        {
+            using (var key = Registry.CurrentUser.CreateSubKey(Key + @"\Bar"))
+            {
+                if (mode == "open") key.DeleteValue(account, false);
+                else key.SetValue(account, mode);
+            }
+        }
+
+        public static bool AtStartup
+        {
+            get { using (var key = Registry.CurrentUser.OpenSubKey(Run)) return key != null && key.GetValue("MultiClaude") != null; }
+            set
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(Run))
+                {
+                    if (value) key.SetValue("MultiClaude", "\"" + Program.Exe + "\"");
+                    else key.DeleteValue("MultiClaude", false);
+                }
+            }
+        }
+
+        // Une entrée dans le menu Démarrer : l'application se retrouve par la recherche Windows et s'épingle.
+        public static void StartMenuEntry()
+        {
+            try
+            {
+                var folder = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+                var path = Path.Combine(folder, "Multi-Claude.lnk");
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                dynamic link = shell.CreateShortcut(path);
+                if (File.Exists(path) && string.Equals((string)link.TargetPath, Program.Exe, StringComparison.OrdinalIgnoreCase)) return;
+                link.TargetPath = Program.Exe;
+                link.WorkingDirectory = Path.GetDirectoryName(Program.Exe);
+                link.Description = "Quotas et sessions Claude et Codex";
+                link.Save();
+            }
+            catch (Exception error)
+            {
+                if (!(error is COMException || error is IOException || error is UnauthorizedAccessException)) throw;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Application
+    class Shell
+    {
+        public Engine Engine;
+        public Island Bar;
+        public Menus Menus;
+        string asked = "";
+        int said = -1;
+        Box box, question;
+        Toast toast;
+        Dictionary<string, object> last;
+
+        public static string KeyOf(Dictionary<string, object> account)
+        {
+            return Ui.Str(account, "app") + "|" + Ui.Str(account, "name");
+        }
+
+        public void Start(string backend)
+        {
+            Menus = new Menus(this);
+            Bar = new Island(this);
+            Engine = new Engine(backend, Receive);
+            Bar.Show();
+            Engine.Start();
+        }
+
+        public bool Interrupted { get { return Ui.Flag(last, "interrupted"); } }
+        public IEnumerable<Dictionary<string, object>> Accounts() { return Ui.List(last, "apps").SelectMany(app => Ui.List(app, "accounts")); }
+        public Dictionary<string, object> Find(string key) { return Accounts().FirstOrDefault(a => KeyOf(a) == key); }
+
+        void Receive(Dictionary<string, object> state)
+        {
+            if (state.ContainsKey("engine_down")) { Say("Le moteur des quotas s'est arrêté. Redémarrage…", "error"); return; }
+            bool interrupted = Interrupted;
+            last = state;
+            Bar.Apply(state);
+            if (Interrupted && !interrupted) Say("Une connexion Claude est en cours ou a été interrompue. Pour la restaurer : bouton rond de l'îlot.", "error");
+
+            var status = Ui.Map(state["status"]);
+            int id = Ui.Int(status, "id");
+            if (id != said) { said = id; Say(Ui.Str(status, "text"), Ui.Str(status, "level")); }
+
+            // Une question du moteur (redémarrer Codex) : elle attend une réponse.
+            var wanted = Ui.Map(state["question"]);
+            var text = wanted == null ? "" : KeyOf(wanted) + Ui.Str(wanted, "text");
+            if (text == asked) return;
+            asked = text;
+            if (question != null) { question.Withdraw(); question = null; }
+            if (wanted == null) return;
+            question = new Box(Ui.Str(wanted, "text"), Ui.Str(wanted, "yes"),
+                answer => Engine.Send("do", "answer", "ok", true), () => Engine.Send("do", "answer", "ok", false));
+            question.Appear(Bar.Bounds());
+        }
+
+        public void Redraw() { if (last != null) Bar.Apply(last); }
+
+        public void Do(string what, Dictionary<string, object> account, params object[] more)
+        {
+            var name = Ui.Str(account, "name");
+            Engine.Send(new object[] { "do", what, "app", Ui.Str(account, "app"), "name", name == "" ? null : name }.Concat(more).ToArray());
+        }
+
+        // Le clic sur un compte : sa fenêtre passe devant ; fermé, il s'ouvre ; déconnecté, il se connecte.
+        public void Show(string key)
+        {
+            var account = Find(key);
+            if (account == null) return;
+            if (Ui.Str(account, "name") != "" && Ui.Flag(account, "signed_out")) { Do("login", account); return; }
+            if (Ui.Flag(account, "running") && Native.BringForward(((IEnumerable)account["pids"]).Cast<object>().Select(Convert.ToInt32).ToList())) return;
+            Do("open", account);
+        }
+
+        public void Ask(Box next)
+        {
+            if (box != null) box.Close();
+            box = next;
+            next.Closed += (s, e) => { if (box == next) box = null; };
+            next.Appear(Bar.Bounds());
+        }
+
+        public void Say(string text, string level)
+        {
+            if (text == "") return;
+            if (toast != null) toast.Close();
+            var next = toast = new Toast(text, level);
+            next.Closed += (s, e) => { if (toast == next) toast = null; };
+            next.Appear(Bar.Bounds());
+        }
+
+        public void Quit()
+        {
+            Engine.Stop();
+            Bar.Close();
+            Application.Current.Shutdown();
+        }
+    }
+
+    static class Program
+    {
+        public static string Exe;
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Exe = Process.GetCurrentProcess().MainModule.FileName;
+            bool created;
+            using (var mutex = new Mutex(true, "MultiClaude.Single", out created))
+            {
+                var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "MultiClaude.Show");
+                if (!created) { signal.Set(); return 0; }  // déjà lancée : ouvrir son menu
+
+                var folder = Path.GetDirectoryName(Exe);
+                string backend = Path.Combine(folder, "backend.py");
+                bool installed = true;
+                for (int i = 0; i + 1 < args.Length; i++) 
+                    if (args[i] == "--backend") { backend = Path.GetFullPath(args[i + 1]); installed = false; }  // essais
+
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                using (var stream = typeof(Program).Assembly.GetManifestResourceStream("theme.xaml"))
+                    Ui.Theme = (ResourceDictionary)XamlReader.Load(stream);
+                app.Resources.MergedDictionaries.Add(Ui.Theme);
+                var shell = new Shell();
+                app.Startup += (s, e) =>
+                {
+                    shell.Start(backend);
+                    if (installed) Settings.StartMenuEntry();
+                    new Thread(() =>
+                    {
+                        while (signal.WaitOne()) app.Dispatcher.BeginInvoke(new Action(() => shell.Bar.Summon()));
+                    }) { IsBackground = true }.Start();
+                };
+                app.DispatcherUnhandledException += (s, e) =>
+                {
+                    Directory.CreateDirectory(Path.Combine(folder, "data"));
+                    File.AppendAllText(Path.Combine(folder, "data", "multiclaude-error.log"), DateTime.Now + " " + e.Exception + "\r\n\r\n");
+                };
+                return app.Run();
+            }
+        }
+    }
+}
