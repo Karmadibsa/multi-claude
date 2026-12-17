@@ -33,7 +33,7 @@ Il faut Windows 10 ou 11 (64 bits) et au moins une des applications Claude, Code
 
 L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**, puis **Exécuter quand même**. Tu peux aussi le compiler toi-même, voir [Développement](#développement).
 
-Pour mettre à jour depuis une version plus récente que la 3.0.0, lance `python\python.exe main.py` depuis le dossier de Multi-Claude : quand une version est disponible, la touche **Y** la télécharge, vérifie son empreinte et l'installe. Quitte puis relance ensuite Multi-Claude. Tu peux aussi quitter Multi-Claude et décompresser la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes.
+Depuis la v3.0.0, quitte Multi-Claude et décompresse la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes. Ensuite, les mises à jour se font [depuis l'îlot](#mises-à-jour).
 
 Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING.md#revenir-en-arrière).
 
@@ -88,7 +88,7 @@ Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* 
 
 ### Mises à jour
 
-L'îlot annonce une nouvelle version une fois, puis la garde en haut du menu. Rien ne s'installe sans ton clic. Le téléchargement est comparé à son empreinte SHA-256, l'ancienne version est gardée dans `previous-version`, tes comptes ne sont pas touchés et l'îlot redémarre seul. La vérification interroge GitHub au lancement puis toutes les 6 heures, sans rien envoyer sur toi. La version 3.0.0 ne connaît pas encore cette annonce : télécharge la suivante à la main.
+L'îlot annonce une nouvelle version une fois, puis la garde en haut du menu. Rien ne s'installe sans ton clic. Le téléchargement est comparé à son empreinte SHA-256, l'ancienne version est gardée dans `previous-version`, tes comptes ne sont pas touchés et l'îlot redémarre seul. La vérification interroge GitHub au lancement puis toutes les 6 heures, sans rien envoyer sur toi.
 
 Une copie clonée avec Git est prévenue aussi, mais se met à jour avec `git pull` puis `build.bat`.
 
@@ -133,7 +133,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :
 
 ```powershell
-python tools/package.py 3.0.0
+python tools/package.py 3.5.0
 python -m unittest discover
 ```
 

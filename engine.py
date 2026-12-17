@@ -111,7 +111,7 @@ STATE_FILE = RUNTIME_DIR / "state.json"
 # may point at another installation whose profiles are being reused.
 CODE_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 # Multi-Claude version. A release is tagged v<MANAGER_VERSION> and CI checks that both match.
-MANAGER_VERSION = "3.0.0"
+MANAGER_VERSION = "3.5.0"
 _GITHUB_REPO = "Karmadibsa/multi-claude"
 _GITHUB_URL = f"https://github.com/{_GITHUB_REPO}"
 # Development only: the project Multi-Claude comes from, and the last version merged from it.

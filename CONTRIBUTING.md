@@ -52,7 +52,7 @@ Dans `theme.xaml`, une durée s'écrit par son nom (`Duration="Quick"`) : elle s
 La version de Multi-Claude est `MANAGER_VERSION` dans `engine.py`. Le tag, le nom du ZIP et la version proposée aux utilisateurs en découlent.
 
 1. Dans un même commit sur `main` :
-   - augmente `MANAGER_VERSION` (`X.Y.Z`) ;
+   - augmente `MANAGER_VERSION` (`X.Y.Z`), et les trois numéros de `app/Version.cs` ;
    - dans `CHANGELOG.md`, renomme « Multi-Claude, prochaine version » en `## Multi-Claude vX.Y.Z — Titre` ;
    - mets à jour le nom du ZIP dans la section Installation du README.
 2. Pousse `main` et attends que la CI soit verte.
@@ -90,7 +90,7 @@ Get-FileHash .\Multi-Claude-vX.Y.Z.zip -Algorithm SHA256
 | ZIP d'une release | La release stable la plus récente de `Karmadibsa/multi-claude` | Remplace les fichiers du programme |
 | Clone Git | Les commits de `main` du fork qui changent le programme | `git merge --ff-only`, sur `main`, sans changement local |
 
-La vérification a lieu au démarrage du gestionnaire en console (`main.py`) ; l'îlot ne la fait pas.
+L'îlot vérifie au lancement puis toutes les 6 heures, et ne propose que les releases. Sur un clone Git, il ouvre la page de la release au lieu de l'installer. Le gestionnaire en console (`main.py`) vérifie à son démarrage et suit le tableau ci-dessus.
 
 ## Suivre le projet amont
 

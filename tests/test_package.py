@@ -1,5 +1,6 @@
 import importlib.util
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -44,6 +45,11 @@ class ZipTests(unittest.TestCase):
                      for name in ("python.exe", "pythonw.exe", "python312.zip", package.PTH_NAME)}
         self.assertEqual(names, expected)
         self.assertEqual(pth.splitlines(), ["python312.zip", ".", ".."])
+
+    def test_the_exe_and_the_engine_have_the_same_version(self):
+        version = re.search(r'^MANAGER_VERSION = "([^"]+)"', (ROOT / "engine.py").read_text("utf-8"), re.M)[1]
+        source = (ROOT / "app" / "Version.cs").read_text("utf-8")
+        self.assertEqual(re.findall(r'Version\("([^"]+)"\)', source), [version + ".0", version + ".0", version])
 
     def test_every_local_module_is_shipped(self):
         modules = {path.name for path in ROOT.glob("*.py")} | {path.name for path in ROOT.glob("*.pyw")}

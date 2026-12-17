@@ -1,7 +1,7 @@
 """Construit dist/Multi-Claude-vX.Y.Z.zip : l'exe, les fichiers dont il a besoin et un Python.
 
-    python tools/package.py 3.0.0                 avec le Python « embeddable » officiel dans python/
-    python tools/package.py 3.0.0 --sans-python   sans lui : Python 3.9+ doit être installé sur le PC
+    python tools/package.py 3.5.0                 avec le Python « embeddable » officiel dans python/
+    python tools/package.py 3.5.0 --sans-python   sans lui : Python 3.9+ doit être installé sur le PC
 """
 from __future__ import annotations
 
@@ -67,9 +67,11 @@ def write_zip(target: Path, python: Path | None, root: Path = ROOT) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Construit le ZIP de Multi-Claude.")
-    parser.add_argument("version", help="par exemple 3.0.0")
+    parser.add_argument("version", help="par exemple 3.5.0")
     parser.add_argument("--sans-python", action="store_true", help="ne pas inclure Python")
     options = parser.parse_args()
+    if f'MANAGER_VERSION = "{options.version}"' not in (ROOT / "engine.py").read_text("utf-8"):
+        raise SystemExit(f"MANAGER_VERSION dans engine.py n'est pas {options.version}.")  # la mise à jour refuserait ce ZIP
     python = None if options.sans_python else fetch_python()
     subprocess.run(["cmd", "/c", str(ROOT / "build.bat")], check=True, stdin=subprocess.DEVNULL)
     suffix = "-sans-python" if options.sans_python else ""
