@@ -436,6 +436,7 @@ namespace MultiClaude
         public static int Motion { get { return Read("Motion", 2); } set { Write("Motion", value); } }  // rang dans Motion.Levels
         public static int Speed { get { return Read("Speed", 1); } set { Write("Speed", value); } }
 
+        public static bool Tones { get { return Read("Tones", 1) != 0; } set { Write("Tones", value ? 1 : 0); } }  // couleur d'état des comptes
         public static bool Sessions { get { return Read("Sessions", 1) != 0; } set { Write("Sessions", value ? 1 : 0); } }
         public static bool HideFullscreen { get { return Read("HideFullscreen", 1) != 0; } set { Write("HideFullscreen", value ? 1 : 0); } }
 
@@ -508,6 +509,7 @@ namespace MultiClaude
         int said = -1;
         Box box, question;
         Toast toast;
+        SettingsPage page;
         Notice notice;
         int rung;
         readonly List<Dictionary<string, object>> held = new List<Dictionary<string, object>>();
@@ -537,6 +539,7 @@ namespace MultiClaude
             bool interrupted = Interrupted;
             last = state;
             Bar.Apply(state);
+            if (page != null) page.Refresh();
             if (Interrupted && !interrupted) Say("Une connexion Claude est en cours ou a été interrompue. Pour la restaurer : bouton rond de l'îlot.", "error");
 
             var status = Ui.Map(state["status"]);
@@ -578,9 +581,8 @@ namespace MultiClaude
 
         public void Redraw() { if (last != null) Bar.Apply(last); }
 
-        // Changer de style recrée l'îlot avec les nouvelles couleurs.
         // Changer de style recrée l'îlot avec les nouvelles couleurs ; agrandi, il le reste.
-        public void Restyle(string style, string reopen = null)
+        public void Restyle(string style)
         {
             bool open = Bar.Unfolded, pinned = Bar.Pinned;
             Settings.Style = style;
@@ -590,7 +592,17 @@ namespace MultiClaude
             Bar = new Island(this, open, pinned);
             Bar.Show();
             Redraw();
-            if (reopen != null) Bar.Dispatcher.BeginInvoke(new Action(() => Menus.Reopen(reopen)), DispatcherPriority.Loaded);
+            if (page != null) page.Repaint();
+        }
+
+        // La page de réglages, une seule à la fois.
+        public void Configure(string tab)
+        {
+            if (page != null) { page.Go(tab); if (page.WindowState == WindowState.Minimized) page.WindowState = WindowState.Normal; page.Activate(); return; }
+            page = new SettingsPage(this, tab);
+            page.Closed += (s, e) => page = null;
+            page.Show();
+            page.Activate();
         }
 
         public void Do(string what, Dictionary<string, object> account, params object[] more)

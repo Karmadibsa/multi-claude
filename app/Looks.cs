@@ -39,7 +39,7 @@ namespace MultiClaude
         {
             Make("black", "Noir", ""),
             Make("white", "Blanc", "Ground=#FFFFFF Surface=#FFFFFF Raised=#ECECEF Spot=#E9E9ED Line=#DCDCE0 Track=#D6D6DB Edge=#A5A5AD Ink=#1B1B1E Muted=#5A5A62 "
-                 + "Focus=#1B1B1E PrimaryFill=#1B1B1E OnPrimary=#FFFFFF Glow=#000000 Plenty=#126B33 Low=#8F5600 Empty=#C42B1C", true),
+                 + "Focus=#1B1B1E PrimaryFill=#1B1B1E OnPrimary=#FFFFFF Glow=#000000 Needs=#F07800 Works=#1F9D55 Plenty=#126B33 Low=#8F5600 Empty=#C42B1C", true),
             Glass("glass", "Verre", 22, 23, 27, "Surface=#1C1D20 Raised=#33353A Line=#3D3F45"),
             Glass("blue", "Verre bleu", 8, 26, 58, "Surface=#131C2C Raised=#25344D Line=#324563"),
             Glass("violet", "Verre violet", 34, 16, 58, "Surface=#1E172C Raised=#372B4E Line=#483A63"),
@@ -48,6 +48,17 @@ namespace MultiClaude
         };
 
         public static Look Now = All[0];
+
+        // Couleur d'ensemble, pour les vignettes des réglages.
+        public Color Shade
+        {
+            get
+            {
+                if (Tint == null) return Light ? Colors.White : Colors.Black;
+                var c = Tint.Value;
+                return Color.FromRgb((byte)(c.R + 50), (byte)(c.G + 50), (byte)(c.B + 50));
+            }
+        }
 
         // Charge le thème avec les couleurs du style choisi, pour l'îlot, les menus et les boîtes.
         public static void Use(string key)

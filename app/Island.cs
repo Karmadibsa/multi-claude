@@ -670,12 +670,17 @@ namespace MultiClaude
         public string App { get { return app; } }
         string description = "";
         bool highlighted;
+        // Couleur d'état du compte. Le fond change en fondu ; le contour n'existe que s'il a besoin de toi.
+        readonly SolidColorBrush tone = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), rim = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+        string mood = "";
 
         public Chip(string key, Shell shell)
         {
             Key = key;
             app = key.Split('|')[0];
             Style = Ui.Style("Pill");
+            Background = tone;
+            BorderBrush = rim;
             Stage.Children.Add(Brief);
             Stage.Children.Add(Cell);
             Content = Stage;
@@ -735,6 +740,24 @@ namespace MultiClaude
             Brief.Restart();
         }
 
+        // Orange : il attend une réponse ou une connexion. Vert : il travaille. Sans couleur : il est arrêté.
+        void Feel(Dictionary<string, object> account)
+        {
+            bool needs = Running && (Ui.Int(account, "waiting") > 0 || Ui.Flag(account, "signed_out"));
+            var next = !Settings.Tones ? "" : needs ? "Needs" : Running && Ui.Int(account, "busy") > 0 ? "Works" : "";
+            if (next == mood) return;
+            var color = ((SolidColorBrush)Ui.Brush(next == "" ? mood : next)).Color;
+            mood = next;
+            Tint(tone, color, next == "Needs" ? (Look.Now.Light ? 0.24 : 0.42) : next == "Works" ? 0.3 : 0);
+            Tint(rim, color, next == "Needs" ? 1 : 0);
+        }
+
+        static void Tint(SolidColorBrush brush, Color color, double part)
+        {
+            color.A = (byte)(255 * part);
+            brush.BeginAnimation(SolidColorBrush.ColorProperty, new System.Windows.Media.Animation.ColorAnimation(color, Motion.Span(Motion.Slow)));
+        }
+
         public void Highlight(bool on)
         {
             if (on == highlighted) return;
@@ -747,6 +770,7 @@ namespace MultiClaude
         public void Apply(Dictionary<string, object> account, bool launch)
         {
             Running = Ui.Flag(account, "running");
+            Feel(account);
             var limits = Ui.List(account, "limits").Where(l => Ui.Flag(l, "main")).ToList();
             Cell.Show(account, limits, launch);
             Brief.Show(account, limits.GroupBy(l => Ui.Str(l, "group")).ToList());

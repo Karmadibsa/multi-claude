@@ -20,6 +20,9 @@
   <SolidColorBrush x:Key="Plenty" Color="#4ADE80"/>
   <SolidColorBrush x:Key="Low" Color="#FFC53D"/>
   <SolidColorBrush x:Key="Empty" Color="#FF7161"/>
+  <!-- Fond d'un compte selon son état ; il reste discret derrière les chiffres. -->
+  <SolidColorBrush x:Key="Needs" Color="#FF8A1F"/>
+  <SolidColorBrush x:Key="Works" Color="#2FBF68"/>
   <FontFamily x:Key="Text">Segoe UI Variable Text, Segoe UI</FontFamily>
   <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
 
@@ -188,10 +191,13 @@
     <Setter Property="Cursor" Value="Hand"/>
     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
     <Setter Property="Margin" Value="1,3"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="Button">
           <Grid Background="Transparent">
+            <Border CornerRadius="13" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1.5"/>
             <ContentPresenter VerticalAlignment="Center"/>
             <Border x:Name="Hover" CornerRadius="16" Background="{StaticResource Glow}" Opacity="0" IsHitTestVisible="False"/>
             <Border x:Name="Ring" CornerRadius="16" BorderThickness="2" BorderBrush="{StaticResource Focus}" Opacity="0" IsHitTestVisible="False"/>
@@ -201,6 +207,142 @@
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.18"/></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="1"/></Trigger>
           </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- Page de réglages -->
+  <Style x:Key="Tab" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="0,0,0,3"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Row" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Padding="10,8">
+            <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="Segment" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Outer" CornerRadius="7" BorderBrush="Transparent" BorderThickness="2" Background="Transparent">
+            <Border x:Name="Row" CornerRadius="5" Background="Transparent" Padding="11,5"><ContentPresenter VerticalAlignment="Center"/></Border>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Line}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource PrimaryFill}"/><Setter Property="Foreground" Value="{StaticResource OnPrimary}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outer" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="Tile" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="0,0,6,6"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border x:Name="Row" CornerRadius="10" BorderBrush="Transparent" BorderThickness="2" Background="Transparent" Padding="10,10,10,8">
+            <ContentPresenter/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Ink}"/><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Line}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="Switch" TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Grid Background="Transparent" MinHeight="38">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <ContentPresenter VerticalAlignment="Center" Margin="0,5,16,5"/>
+            <Border x:Name="Ring" Grid.Column="1" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent" Padding="1" VerticalAlignment="Center">
+              <Border x:Name="Rail" Width="38" Height="20" CornerRadius="10" Background="{StaticResource Track}" BorderBrush="{StaticResource Edge}" BorderThickness="1">
+                <Ellipse x:Name="Knob" Width="12" Height="12" Fill="{StaticResource Muted}" HorizontalAlignment="Left" Margin="3,0,3,0"/>
+              </Border>
+            </Border>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Rail" Property="Background" Value="{StaticResource PrimaryFill}"/>
+              <Setter TargetName="Rail" Property="BorderBrush" Value="{StaticResource PrimaryFill}"/>
+              <Setter TargetName="Knob" Property="Fill" Value="{StaticResource OnPrimary}"/>
+              <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="Step" TargetType="CheckBox">
+    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <Border x:Name="Outer" CornerRadius="9" BorderThickness="2" BorderBrush="Transparent">
+            <Border x:Name="Row" CornerRadius="7" Background="{StaticResource Raised}" Padding="10,5">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
+                <ContentPresenter VerticalAlignment="Center"/>
+              </StackPanel>
+            </Border>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Line}"/></Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Row" Property="Background" Value="{StaticResource PrimaryFill}"/>
+              <Setter Property="Foreground" Value="{StaticResource OnPrimary}"/>
+              <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outer" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <!-- Barre de défilement fine, dans les couleurs du style -->
+  <Style TargetType="ScrollBar">
+    <Setter Property="Width" Value="12"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ScrollBar">
+          <Track x:Name="PART_Track" IsDirectionReversed="True">
+            <Track.Thumb>
+              <Thumb>
+                <Thumb.Template><ControlTemplate TargetType="Thumb"><Grid Background="Transparent"><Border CornerRadius="3" Width="6" Background="{StaticResource Edge}"/></Grid></ControlTemplate></Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
         </ControlTemplate>
       </Setter.Value>
     </Setter>

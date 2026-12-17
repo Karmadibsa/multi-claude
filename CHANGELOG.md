@@ -5,7 +5,9 @@
 ## Multi-Claude, prochaine version
 
 - Le ZIP contient son propre Python : il n'y a plus rien à installer avant de lancer Multi-Claude.
-- L'îlot prévient quand un quota baisse ou revient, quand une session attend une réponse, quand un travail se termine et quand une connexion expire. Tout se règle dans le menu « Alertes ».
+- Chaque compte se colore selon son état : orange s'il a besoin de toi, vert s'il travaille, sans couleur s'il est arrêté. Cela se désactive dans les réglages.
+- Les réglages ont leur propre page, avec l'apparence, l'îlot, les alertes et les comptes. Le menu ne garde que les actions rapides.
+- L'îlot prévient quand un quota baisse ou revient, quand une session attend une réponse, quand un travail se termine et quand une connexion expire. Tout se règle dans la rubrique « Alertes ».
 - Un double-clic agrandit l'îlot et montre aussi les comptes fermés : un clic sur l'un d'eux l'ouvre. Un autre double-clic le replie.
 - Le menu ouvre un compte fermé en un clic, sans passer par un sous-menu.
 - L'îlot affiche le nombre de sessions en cours et en attente de chaque compte. Le réglage « Afficher le nombre de sessions » permet de l'enlever.

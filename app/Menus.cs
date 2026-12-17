@@ -36,31 +36,13 @@ namespace MultiClaude
             return item;
         }
 
-        // Un choix parmi plusieurs, même principe ; la coche suit le choix.
-        static List<Control> Choices(IList<string> names, int current, Action<int> pick)
-        {
-            var items = names.Select((name, rank) => new MenuItem { Header = name, IsChecked = rank == current, StaysOpenOnClick = true }).ToList();
-            for (int k = 0; k < items.Count; k++)
-            {
-                int rank = k;
-                items[k].Click += (s, e) =>
-                {
-                    if (items[rank].IsChecked) return;
-                    for (int j = 0; j < items.Count; j++) items[j].IsChecked = j == rank;
-                    pick(rank);
-                };
-            }
-            return items.Cast<Control>().ToList();
-        }
-
         static MenuItem Title(string text) { return new MenuItem { Header = text, IsEnabled = false }; }
         static Separator Line() { return new Separator { Style = (Style)Ui.Theme[typeof(Separator)] }; }
 
-        static MenuItem Group(string text, IEnumerable<Control> items)
+        // Une liste de textes reçue du moteur.
+        public static List<string> Words(Dictionary<string, object> map, string key)
         {
-            var group = new MenuItem { Header = text };
-            foreach (var item in items) group.Items.Add(item);
-            return group;
+            return ((System.Collections.IEnumerable)map[key]).Cast<object>().Select(v => v.ToString()).ToList();
         }
 
         // En haut du menu : les gestes du quotidien, à un clic.
@@ -101,11 +83,8 @@ namespace MultiClaude
             return button;
         }
 
-        bool onBubble;
-
         void Show(FrameworkElement anchor, IEnumerable<Control> items)
         {
-            onBubble = anchor == shell.Bar.Bubble;
             if (shown != null) shown.IsOpen = false;
             var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, VerticalOffset = 8 };
             foreach (var item in items) menu.Items.Add(item);
@@ -139,125 +118,46 @@ namespace MultiClaude
                 items.Add(Item(parts[1], () => { Settings.SetBarMode(key, parts[0]); shell.Redraw(); }, mode == parts[0]));
             }
             items.Add(Line());
-            items.Add(Group("Multi-Claude", Everything()));
+            items.Add(Item("Réglages…", () => shell.Configure("Apparence")));
             Show(anchor, items);
         }
 
-        // Bouton rond, clic droit sur l'îlot, icône de la barre des tâches.
+        // Bouton rond, clic droit sur l'îlot, icône de la barre des tâches. Les réglages ont leur page (Page.cs).
         public void General(FrameworkElement anchor) { Show(anchor, Full()); }
 
         List<Control> Full() { var items = Everything(); items.Insert(0, Quick()); items.Insert(1, Line()); return items; }
 
-        // L'îlot vient d'être redessiné (nouveau style) : rouvrir le menu là où il était, sur le même sous-menu.
-        public void Reopen(string group)
-        {
-            var menu = Full();
-            Show(onBubble ? shell.Bar.Bubble : shell.Bar.Strip, menu);
-            var open = menu.OfType<MenuItem>().FirstOrDefault(m => (m.Header as string) == group);
-            if (open != null) shell.Bar.Dispatcher.BeginInvoke(new Action(() => { open.IsSubmenuOpen = true; open.Focus(); }), DispatcherPriority.Loaded);
-        }
-
         List<Control> Everything()
         {
             var items = new List<Control>();
-            // Les comptes absents de l'îlot : un clic les ouvre. Le reste de leurs actions est rangé plus bas.
-            var others = new List<Control>();
+            // Les comptes absents de l'îlot : un clic les ouvre.
             foreach (var account in shell.Accounts().Where(a => !Ui.Flag(a, "running") || !shell.Bar.Shows(Shell.KeyOf(a))))
             {
-                var one = account;
-                var app = Ui.Str(one, "app");
-                var verb = Ui.Flag(one, "running") ? "Afficher " : Ui.Flag(one, "signed_out") ? "Connecter " : "Ouvrir ";
+                var key = Shell.KeyOf(account);
+                var app = Ui.Str(account, "app");
+                var verb = Ui.Flag(account, "running") ? "Afficher " : Ui.Flag(account, "signed_out") ? "Connecter " : "Ouvrir ";
                 var suffix = app == "antigravity" ? "" : app == "codex" ? " (Codex)" : " (Claude)";
-                items.Add(Item(verb + Ui.Str(one, "label") + suffix, () => shell.Show(Shell.KeyOf(one))));
-                others.Add(Group(Ui.Str(one, "label") + suffix, new Control[]
-                {
-                    Item("Renommer…", () => Rename(one)),
-                    Item("Toujours dans l'îlot", () => { Settings.SetBarMode(Shell.KeyOf(one), Settings.BarMode(Shell.KeyOf(one)) == "always" ? "open" : "always"); shell.Redraw(); },
-                        Settings.BarMode(Shell.KeyOf(one)) == "always"),
-                }));
+                items.Add(Item(verb + Ui.Str(account, "label") + suffix, () => shell.Show(key)));
             }
             if (items.Count > 0) items.Add(Line());
-            items.Add(Item("Ajouter un compte Claude…", () => Add("claude", "Claude")));
-            items.Add(Item("Ajouter un compte Codex…", () => Add("codex", "Codex")));
-            if (others.Count > 0) items.Add(Group("Comptes hors de l'îlot", others));
-            items.Add(Item("Supprimer un compte (menu complet)…", () => shell.Engine.Send("do", "menu")));
             if (shell.Interrupted) items.Add(Item("Restaurer la connexion interrompue…", () => shell.Engine.Send("do", "menu")));
-            items.Add(Line());
-
-            var grows = new[] { "never", "click", "hover", "always" };
-            var settings = Choices(new[] { "Rester compact : un clic ouvre la fenêtre", "Agrandir l'îlot au clic", "Agrandir l'îlot au survol", "Garder l'îlot agrandi" },
-                Array.IndexOf(grows, Settings.Grow), rank => { Settings.Grow = grows[rank]; shell.Bar.Refold(); });
-            settings.Add(Line());
-            settings.Add(Toggle("Réserver sa place en haut de l'écran", shell.Bar.Reserved, on => shell.Bar.Place(on)));
-            settings.Add(Toggle("Lancer au démarrage de Windows", Settings.AtStartup, on => Settings.AtStartup = on));
-            settings.Add(Toggle("Afficher le nombre de sessions", Settings.Sessions, on => { Settings.Sessions = on; shell.Redraw(); }));
-            settings.Add(Toggle("Masquer l'îlot en plein écran", Settings.HideFullscreen, on => { Settings.HideFullscreen = on; shell.Bar.WatchFullscreen(); }));
-            // Les couleurs changent tout l'îlot : il est redessiné, et le menu rouvert au même endroit.
-            items.Add(Group("Style", Choices(Look.All.Select(l => l.Label).ToList(), Array.IndexOf(Look.All, Look.Now),
-                rank => Later(() => shell.Restyle(Look.All[rank].Key, "Style")))));
-            if (Look.Now.Tint != null)
-                items.Add(Group("Effet de verre", Choices(Depth.All.Select(d => d.Label).ToList(), Array.IndexOf(Depth.All, Depth.Now), rank =>
-                {
-                    bool clear = Depth.Now.Clear;
-                    Settings.Glass = rank;
-                    if (Depth.Now.Clear == clear) shell.Bar.Reglass();  // mêmes couleurs de texte : seul le verre change
-                    else Later(() => shell.Restyle(Look.Now.Key, "Effet de verre"));
-                })));
-            var moves = new List<Control>();
-            if (!SystemParameters.ClientAreaAnimation) moves.Add(Title("Coupées dans les réglages de Windows"));
-            moves.AddRange(Choices(Motion.Levels, Settings.Motion, rank => { Settings.Motion = rank; Motion.Load(); shell.Bar.Preview(); }));
-            moves.Add(Line());
-            moves.AddRange(Choices(Motion.Speeds, Settings.Speed, rank => { Settings.Speed = rank; Motion.Load(); shell.Bar.Preview(); }));
-            items.Add(Group("Animations", moves));
-            if (shell.Alerts != null) items.Add(Group("Alertes", Alerts(shell.Alerts)));
-            items.Add(Group("Réglages", settings));
+            if (shell.Alerts != null)
+                items.Add(Toggle("Silence pendant 1 heure", Ui.Flag(shell.Alerts, "quiet"), on => shell.Engine.Send("do", "alerts", "set", "quiet", "value", on)));
+            items.Add(Item("Gérer les comptes…", () => shell.Configure("Comptes")));
+            items.Add(Item("Réglages…", () => shell.Configure("Apparence")));
             items.Add(Line());
             items.Add(Item("Quitter Multi-Claude", shell.Quit));
             return items;
         }
 
-        static List<string> Words(Dictionary<string, object> map, string key)
-        {
-            return ((System.Collections.IEnumerable)map[key]).Cast<object>().Select(v => v.ToString()).ToList();
-        }
-
-        // Les règles sont appliquées et gardées par le moteur (alerts.py) ; le menu ne fait que les envoyer.
-        List<Control> Alerts(Dictionary<string, object> alerts)
-        {
-            Func<string, string, Control> rule = (text, name) =>
-                Toggle(text, Ui.Flag(alerts, name), on => shell.Engine.Send("do", "alerts", "set", name, "value", on));
-            var levels = Words(alerts, "levels");
-            var items = new List<Control> { rule("Quota bientôt épuisé", "low") };
-            items.Add(Group("Seuils", new[] { 25, 10, 5 }.Select(level => (Control)Toggle(level + " % restants", levels.Contains(level.ToString()),
-                on => shell.Engine.Send("do", "alerts", "set", "level", "level", level, "value", on)))));
-            items.Add(rule("Quota revenu", "back"));
-            items.Add(rule("Une session attend ta réponse", "waiting"));
-            items.Add(rule("Un travail est terminé", "done"));
-            items.Add(rule("Connexion expirée", "login"));
-            items.Add(Line());
-            items.Add(rule("Aussi dans les notifications Windows", "windows"));
-            items.Add(Toggle("Silence pendant 1 heure", Ui.Flag(alerts, "quiet"), on => shell.Engine.Send("do", "alerts", "set", "quiet", "value", on)));
-            items.Add(rule("Silence la nuit, de 22 h à 8 h", "night"));
-            items.Add(Line());
-            items.Add(Item("Essayer une alerte", () =>
-            {
-                var first = shell.Accounts().OrderByDescending(a => Ui.Flag(a, "running")).FirstOrDefault();
-                if (first != null) shell.Do("alerts", first, "set", "try");
-            }));
-            return items;
-        }
-
-        // Après le clic : le menu peut alors disparaître avec l'ancien îlot.
-        static void Later(Action act) { Application.Current.Dispatcher.BeginInvoke(act, DispatcherPriority.Background); }
-
         // Le nom affiché change tout de suite, compte ouvert ou non ; le dossier du profil ne bouge pas.
-        void Rename(Dictionary<string, object> account)
+        public void Rename(Dictionary<string, object> account)
         {
             shell.Ask(new Box("Nom affiché. Vide pour revenir à « " + Ui.Str(account, "original") + " ».", "Enregistrer",
                 text => shell.Do("rename", account, "label", text), null, Ui.Str(account, "label")));
         }
 
-        void Add(string app, string display)
+        public void Add(string app, string display)
         {
             shell.Ask(new Box("Nom du nouveau compte " + display, "Créer",
                 text => { if (text.Trim() != "") shell.Engine.Send("do", "new", "app", app, "name", text.Trim()); }, null, ""));

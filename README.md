@@ -20,6 +20,7 @@
 <p align="center"><img src="docs/repos.png" alt="L'îlot au repos, petit, puis agrandi avec les pourcentages et les délais" width="900"></p>
 
 - **Vague animée :** l'IA travaille en ce moment (Claude Code et Codex).
+- **Fond coloré :** orange quand le compte a besoin de toi, vert quand il travaille, sans couleur quand il est arrêté.
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
 
 ## Installation
@@ -42,14 +43,14 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 | --- | --- |
 | Clic sur un compte | Passe à sa fenêtre, l'îlot reste compact |
 | Double-clic sur l'îlot | Grand affichage : délais et comptes fermés, avec un bouton « Ouvrir ». Un autre double-clic le replie |
-| Clic droit sur l'îlot | Menu, avec en haut : Actualiser, Centrer, Agrandir |
+| Clic droit sur l'îlot | Menu : actualiser, centrer, agrandir, ouvrir un compte fermé, réglages |
 | Clic droit sur un compte | En plus : fermer, renommer, se reconnecter, choisir quand il apparaît dans l'îlot |
-| Bouton rond à droite, îlot agrandi | Le menu : ouvrir un compte fermé, en ajouter un, actualiser, changer de style, régler, quitter |
+| Bouton rond à droite, îlot agrandi | Le même menu |
 | Glisser l'îlot | Le déplace le long du bord de l'écran |
 
-<p align="center"><img src="docs/menus.png" alt="Le menu, avec les boutons Actualiser, Centrer et Réduire, puis les choix de style et d'animation" width="820"></p>
+<p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
 
-Les réglages permettent aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran et de le lancer au démarrage de Windows.
+La page **Réglages** a quatre rubriques : *Apparence*, *Îlot*, *Alertes* et *Comptes*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
 
 ### Reconnecter un compte Claude
 
@@ -65,7 +66,7 @@ Un message sous l'îlot te prévient quand :
 - un travail d'au moins 30 secondes est terminé ;
 - la connexion d'un compte a expiré.
 
-Un clic sur le message passe au compte. Chaque alerte se coupe dans le menu **Alertes**, qui propose aussi les notifications Windows, une heure de silence et le silence la nuit. Pour un seul compte : clic droit dessus, **Alertes de ce compte**. En plein écran, les alertes attendent que tu en sortes ; pendant un silence, elles sont perdues.
+Un clic sur le message passe au compte. Chaque alerte se coupe dans **Réglages**, **Alertes**, qui propose aussi les notifications Windows, une heure de silence et le silence la nuit. Pour un seul compte : clic droit dessus, **Alertes de ce compte**. En plein écran, les alertes attendent que tu en sortes ; pendant un silence, elles sont perdues.
 
 Les quotas sont relevés toutes les 5 minutes : une alerte peut donc arriver avec ce retard. Codex n'indique pas quand il attend une réponse, et Antigravity ne donne que ses quotas.
 
@@ -75,7 +76,7 @@ Noir, blanc, ou verre : neutre, bleu, violet, rose ou vert.
 
 <p align="center"><img src="docs/styles.png" alt="L'îlot en noir, blanc, verre neutre, bleu, violet, rose et vert" width="900"></p>
 
-Le menu **Effet de verre** va de *Léger* à *Verre liquide*. Plus il est poussé, plus les couleurs passent à travers et plus les bords courbent l'image. Le fond reste toujours fortement flouté pour que les chiffres se lisent. *Verre liquide* courbe fortement les bords, comme une goutte, mais se lit moins bien devant une page blanche.
+Le réglage **Effet de verre** va de *Léger* à *Liquide*. Plus il est poussé, plus les couleurs passent à travers et plus les bords courbent l'image. Le fond reste toujours fortement flouté pour que les chiffres se lisent. *Liquide* courbe fortement les bords, comme une goutte, mais se lit moins bien devant une page blanche.
 
 <p align="center"><img src="docs/verre.png" alt="Les quatre niveaux de verre, de léger à liquide" width="900"></p>
 
@@ -83,9 +84,7 @@ Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d
 
 ### Animations
 
-Le menu **Animations** règle leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
-
-Les réglages s'appliquent tout de suite et le menu reste ouvert, pour comparer facilement.
+Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
 
 ### Gestionnaire complet
 
