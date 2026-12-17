@@ -856,6 +856,8 @@ namespace MultiClaude
         double widest;
         string active;
         public bool Reserved { get; private set; }
+        public bool Covered { get { return fullscreen; } }  // une fenêtre en plein écran : ne rien montrer
+        public string Active { get { return active; } }      // compte dont la fenêtre a le focus
 
         public Island(Shell shell, bool open = false, bool pinned = false)
         {
@@ -1214,6 +1216,7 @@ namespace MultiClaude
             Motion.Run(this, OpacityProperty, on ? 0 : 1, Motion.Base);
             IsHitTestVisible = !on;
             if (backdrop != null) backdrop.Paused = on;
+            if (!on) shell.Ring();  // les alertes retenues
         }
 
         // Le compte dont la fenêtre a le focus est mis en avant.

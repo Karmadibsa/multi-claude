@@ -52,6 +52,7 @@ DATA_HOME = _prepare_environment()
 sys.path.insert(0, str(HERE))
 os.environ[HOME_VAR] = str(DATA_HOME)
 import activity  # noqa: E402
+import alerts  # noqa: E402
 import engine  # noqa: E402
 import main as manager  # noqa: E402
 import usage  # noqa: E402
@@ -115,6 +116,7 @@ class Backend:
         self.icons: dict[str, str] = {}  # application -> fichier où lire son icône
         self.work: dict[Key, dict[str, int]] = {}  # sessions busy / waiting / idle de chaque compte
         self.agy = activity.Antigravity(os.environ["LOCALAPPDATA"], engine.RUNTIME_DIR / "antigravity.json")
+        self.alerts = alerts.Alerts(engine.RUNTIME_DIR / "alerts.json", engine._write_atomic)
         self.codex_main: str | None = None
         self.interrupted = False
         self.fetching = False
@@ -298,12 +300,31 @@ class Backend:
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
         return {"fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
-                "question": self.question,
+                "question": self.question, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
                          for app in engine.APPS.values()]
                 + ([{"key": AGY[0], "display": "Antigravity", "accounts": [self.antigravity()]}]
                    if self.agy.installed else [])}
+
+    def alert_quotas(self) -> None:
+        now = time.time()
+        for key in self.rows():
+            result = self.result(key)
+            if result is None:
+                continue
+            if result.ok:
+                limits = []
+                for name, used, reset in result.rows:
+                    if name[:-1].isdigit():
+                        seconds = usage._reset_seconds(reset)
+                        limits.append({"group": "", "label": window_label(name), "left": remaining(used),
+                                       "resets": 0 if seconds is None else now + seconds})
+                self.alerts.quotas(key, self.label(key), limits, result.checked_at, now)
+            if result.ok or result.login_issue:
+                self.alerts.login(key, self.label(key), bool(result.login_issue), now)
+        if self.agy.limits:
+            self.alerts.quotas(AGY, self.label(AGY), self.agy.limits, self.agy.checked_at, now)
 
     # --- Boucle --- #
     def run(self) -> None:
@@ -322,6 +343,7 @@ class Backend:
                 self.scan()
             if now >= self.next_fetch or self.reset_passed(now):
                 self.fetch()
+            self.alert_quotas()
             state = json.dumps(self.state(), ensure_ascii=False)
             if state != self.sent:
                 self.sent = state
@@ -343,7 +365,9 @@ class Backend:
         elif kind == "icons":
             self.icons = data[0]
         elif kind == "work":
-            self.work = data[0]
+            self.work, now = data[0], time.time()
+            for key in self.rows():
+                self.alerts.sessions(key, self.label(key), self.working(key) if key in self.running else None, now)
         elif kind == "fetched":
             self.fetching, self.last_fetch = False, time.monotonic()
         elif kind == "ask":
@@ -365,6 +389,10 @@ class Backend:
         elif kind == "answer" and self.answer is not None:
             answer, self.question, self.answer = self.answer, None, None
             answer(order.get("ok") is True)
+        elif kind == "alerts" and order.get("set") == "try":
+            self.alerts.push("done", (app_key, name), "Voilà à quoi ressemble une alerte", time.time())
+        elif kind == "alerts":
+            self.alerts.change(order, time.time())
         elif kind == "menu":
             self.console(str(HERE / "main.py"))
         elif app_key in engine.APPS and kind in ("open", "close", "login", "new"):

@@ -55,6 +55,20 @@ Les réglages permettent aussi d'agrandir l'îlot au clic, au survol ou toujours
 
 Seule la connexion du compte est remplacée. Ses réglages et ses sessions locales restent sur le PC, même si tu passes à un autre compte. Claude range les sessions par compte : celles de l'ancien peuvent donc ne plus s'afficher, mais leurs fichiers sont gardés. Les données web de l'ancien compte, comme ses brouillons, sont en revanche effacées. Les secrets enregistrés dans Claude, par exemple pour une extension, peuvent être à ressaisir.
 
+### Alertes
+
+Un message sous l'îlot te prévient quand :
+
+- il reste 25, 10 ou 5 % d'un quota, ou qu'il est épuisé ;
+- un quota épuisé ou presque est revenu ;
+- une session Claude attend ta réponse ;
+- un travail d'au moins 30 secondes est terminé ;
+- la connexion d'un compte a expiré.
+
+Un clic sur le message passe au compte. Chaque alerte se coupe dans le menu **Alertes**, qui propose aussi les notifications Windows, une heure de silence et le silence la nuit. Pour un seul compte : clic droit dessus, **Alertes de ce compte**. En plein écran, les alertes attendent que tu en sortes ; pendant un silence, elles sont perdues.
+
+Les quotas sont relevés toutes les 5 minutes : une alerte peut donc arriver avec ce retard. Codex n'indique pas quand il attend une réponse, et Antigravity ne donne que ses quotas.
+
 ### Styles
 
 Noir, blanc, ou verre : neutre, bleu, violet, rose ou vert.
@@ -104,6 +118,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `app/` | L'interface (C#, WPF) : îlot, menus, styles |
 | `backend.py` | Relie l'interface aux applications |
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
+| `alerts.py` | Décide quand prévenir |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
 Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :

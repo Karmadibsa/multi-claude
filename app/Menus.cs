@@ -127,6 +127,9 @@ namespace MultiClaude
             else items.Add(Item(running ? "Afficher" : "Ouvrir", () => shell.Show(key)));
             if (running) items.Add(Item("Fermer…", () => AskClose(account)));
             items.Add(Item("Renommer…", () => Rename(account)));
+            var alerts = shell.Alerts;
+            if (alerts != null)
+                items.Add(Toggle("Alertes de ce compte", !Words(alerts, "muted").Contains(key), on => shell.Engine.Send("do", "alerts", "set", "account", "account", key, "value", on)));
             if (named) items.Add(Item("Se connecter avec un autre compte…", () => shell.Do("login", account)));
             items.Add(Line());
             var mode = Settings.BarMode(key);
@@ -206,9 +209,41 @@ namespace MultiClaude
             moves.Add(Line());
             moves.AddRange(Choices(Motion.Speeds, Settings.Speed, rank => { Settings.Speed = rank; Motion.Load(); shell.Bar.Preview(); }));
             items.Add(Group("Animations", moves));
+            if (shell.Alerts != null) items.Add(Group("Alertes", Alerts(shell.Alerts)));
             items.Add(Group("Réglages", settings));
             items.Add(Line());
             items.Add(Item("Quitter Multi-Claude", shell.Quit));
+            return items;
+        }
+
+        static List<string> Words(Dictionary<string, object> map, string key)
+        {
+            return ((System.Collections.IEnumerable)map[key]).Cast<object>().Select(v => v.ToString()).ToList();
+        }
+
+        // Les règles sont appliquées et gardées par le moteur (alerts.py) ; le menu ne fait que les envoyer.
+        List<Control> Alerts(Dictionary<string, object> alerts)
+        {
+            Func<string, string, Control> rule = (text, name) =>
+                Toggle(text, Ui.Flag(alerts, name), on => shell.Engine.Send("do", "alerts", "set", name, "value", on));
+            var levels = Words(alerts, "levels");
+            var items = new List<Control> { rule("Quota bientôt épuisé", "low") };
+            items.Add(Group("Seuils", new[] { 25, 10, 5 }.Select(level => (Control)Toggle(level + " % restants", levels.Contains(level.ToString()),
+                on => shell.Engine.Send("do", "alerts", "set", "level", "level", level, "value", on)))));
+            items.Add(rule("Quota revenu", "back"));
+            items.Add(rule("Une session attend ta réponse", "waiting"));
+            items.Add(rule("Un travail est terminé", "done"));
+            items.Add(rule("Connexion expirée", "login"));
+            items.Add(Line());
+            items.Add(rule("Aussi dans les notifications Windows", "windows"));
+            items.Add(Toggle("Silence pendant 1 heure", Ui.Flag(alerts, "quiet"), on => shell.Engine.Send("do", "alerts", "set", "quiet", "value", on)));
+            items.Add(rule("Silence la nuit, de 22 h à 8 h", "night"));
+            items.Add(Line());
+            items.Add(Item("Essayer une alerte", () =>
+            {
+                var first = shell.Accounts().OrderByDescending(a => Ui.Flag(a, "running")).FirstOrDefault();
+                if (first != null) shell.Do("alerts", first, "set", "try");
+            }));
             return items;
         }
 
@@ -336,6 +371,72 @@ namespace MultiClaude
 
         // La question n'a plus lieu d'être : partir sans répondre.
         public void Withdraw() { if (answered) return; answered = true; Vanish(); }
+    }
+
+    // Les alertes : une ligne par événement, un clic passe au compte. Reste affichée tant que la souris est dessus.
+    class Notice : Card
+    {
+        readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        public readonly List<Dictionary<string, object>> Lines;
+
+        public Notice(List<Dictionary<string, object>> lines, Action<string> open) : base(460)
+        {
+            Lines = lines;
+            ShowActivated = false;
+            var body = new StackPanel { Margin = new Thickness(-10, -6, -10, -6) };
+            foreach (var one in lines)
+            {
+                var line = one;
+                var kind = Ui.Str(line, "kind");
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
+                row.Children.Add(new TextBlock
+                {
+                    Text = kind == "low" ? "\uE7BA" : kind == "back" ? "\uE72C" : kind == "waiting" ? "\uE8BD" : kind == "login" ? "\uE72E" : "\uE73E",
+                    Foreground = Ui.Brush(kind == "low" || kind == "login" ? "Empty" : kind == "waiting" ? "Low" : "Plenty"),
+                    FontFamily = Ui.Font("Icons"), FontSize = 15, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0),
+                });
+                var words = Ui.Text(Ui.Str(line, "text"), 13, "Ink");
+                words.TextWrapping = TextWrapping.Wrap;
+                words.MaxWidth = 380;
+                AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
+                row.Children.Add(words);
+                var button = new Button { Content = row, Style = Ui.Style("Soft"), Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0, 10, 0) };
+                AutomationProperties.SetName(button, Ui.Str(line, "text"));
+                button.Click += (s, e) => { Leave(); open(Shell.KeyOf(line)); };
+                body.Children.Add(button);
+            }
+            Body = body;
+            timer.Tick += (s, e) => Leave();
+            Loaded += (s, e) => timer.Start();
+            MouseEnter += (s, e) => timer.Stop();
+            MouseLeave += (s, e) => timer.Start();
+            MouseRightButtonUp += (s, e) => Leave();
+            Closed += (s, e) => timer.Stop();
+        }
+
+        void Leave() { timer.Stop(); Vanish(); }
+    }
+
+    // Notification Windows : elle passe par une icône dans la zone de notification, présente le temps de l'alerte.
+    static class Tray
+    {
+        static System.Windows.Forms.NotifyIcon icon;
+        static Action click;
+
+        public static void Show(string text, Action open)
+        {
+            click = open;
+            if (icon == null)
+            {
+                icon = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Program.Exe), Text = "Multi-Claude" };
+                icon.BalloonTipClicked += (s, e) => { var act = click; Hide(); if (act != null) act(); };
+                icon.BalloonTipClosed += (s, e) => Hide();
+            }
+            icon.Visible = true;
+            icon.ShowBalloonTip(8000, "Multi-Claude", text, System.Windows.Forms.ToolTipIcon.None);
+        }
+
+        public static void Hide() { if (icon != null) icon.Visible = false; }
     }
 
     // Un résultat ou une erreur : s'efface tout seul, ou d'un clic. Ne prend jamais le focus.

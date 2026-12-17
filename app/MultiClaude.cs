@@ -508,6 +508,9 @@ namespace MultiClaude
         int said = -1;
         Box box, question;
         Toast toast;
+        Notice notice;
+        int rung;
+        readonly List<Dictionary<string, object>> held = new List<Dictionary<string, object>>();
         Dictionary<string, object> last;
 
         public static string KeyOf(Dictionary<string, object> account)
@@ -530,7 +533,7 @@ namespace MultiClaude
 
         void Receive(Dictionary<string, object> state)
         {
-            if (state.ContainsKey("engine_down")) { Say("Le moteur des quotas s'est arrêté. Redémarrage…", "error"); return; }
+            if (state.ContainsKey("engine_down")) { rung = 0; Say("Le moteur des quotas s'est arrêté. Redémarrage…", "error"); return; }
             bool interrupted = Interrupted;
             last = state;
             Bar.Apply(state);
@@ -538,6 +541,8 @@ namespace MultiClaude
 
             var status = Ui.Map(state["status"]);
             int id = Ui.Int(status, "id");
+            foreach (var alert in Ui.List(Alerts, "events").Where(a => Ui.Int(a, "id") > rung)) { held.Add(alert); rung = Ui.Int(alert, "id"); }
+            Ring();
             if (id != said) { said = id; Say(Ui.Str(status, "text"), Ui.Str(status, "level")); }
 
             // Une question du moteur (redémarrer Codex) : elle attend une réponse.
@@ -550,6 +555,25 @@ namespace MultiClaude
             question = new Box(Ui.Str(wanted, "text"), Ui.Str(wanted, "yes"),
                 answer => Engine.Send("do", "answer", "ok", true), () => Engine.Send("do", "answer", "ok", false));
             question.Appear(Bar.Bounds());
+        }
+
+        public Dictionary<string, object> Alerts { get { return last != null && last.ContainsKey("alerts") ? Ui.Map(last["alerts"]) : null; } }
+
+        // Montre les alertes en attente, regroupées. Pendant un plein écran, elles patientent.
+        public void Ring()
+        {
+            if (held.Count == 0 || Bar.Covered) return;
+            // La fenêtre du compte est déjà sous les yeux : inutile de dire qu'elle attend ou a terminé.
+            var fresh = held.Where(a => !(KeyOf(a) == Bar.Active && (Ui.Str(a, "kind") == "waiting" || Ui.Str(a, "text").EndsWith(" a terminé")))).ToList();
+            held.Clear();
+            if (fresh.Count == 0) return;
+            if (Ui.Flag(Alerts, "windows")) Tray.Show(string.Join("\n", fresh.Select(a => Ui.Str(a, "text")).Take(3).ToArray()), () => Show(KeyOf(fresh[0])));
+            var lines = (notice == null ? new List<Dictionary<string, object>>() : notice.Lines).Concat(fresh).ToList();
+            if (notice != null) notice.Close();
+            if (toast != null) toast.Close();
+            var next = notice = new Notice(lines.Skip(Math.Max(0, lines.Count - 4)).ToList(), Show);
+            next.Closed += (s, e) => { if (notice == next) notice = null; };
+            next.Appear(Bar.Bounds());
         }
 
         public void Redraw() { if (last != null) Bar.Apply(last); }
@@ -604,6 +628,7 @@ namespace MultiClaude
 
         public void Quit()
         {
+            Tray.Hide();
             Engine.Stop();
             Bar.Close();
             Application.Current.Shutdown();
