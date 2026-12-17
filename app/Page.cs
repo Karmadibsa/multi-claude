@@ -100,11 +100,12 @@ namespace MultiClaude
         }
 
         // L'état des comptes a changé : ne redessiner que si cela se voit, pour ne pas perdre le focus.
-        public void Refresh() { if (Seen() != drawn) Repaint(); }
+        public void Refresh() { if (Seen() != drawn) { if (tab == "Aide") News(); else Repaint(); } }
 
         string Seen()
         {
             if (tab == "Alertes") return (shell.Alerts != null).ToString();
+            if (tab == "Aide") return shell.Version + Ui.Str(shell.Update, "version") + Ui.Str(shell.Update, "step");
             if (tab != "Comptes") return "";
             return string.Join("\n", shell.Accounts().Select(a => Shell.KeyOf(a) + Ui.Str(a, "label") + Ui.Flag(a, "running") + Ui.Flag(a, "signed_out") + Ui.Str(a, "icon")).ToArray());
         }
@@ -312,14 +313,61 @@ namespace MultiClaude
         int kind;
         bool facts = true;
 
+        // La ligne de version change sur place : un texte en cours de saisie ne bouge pas.
+        TextBlock release, releaseNote;
+        Button check, install;
+
+        void News()
+        {
+            drawn = Seen();
+            var step = Ui.Str(shell.Update, "step");
+            var next = Ui.Str(shell.Update, "version");
+            bool auto = Ui.Flag(shell.Update, "auto");
+            release.Text = next == "" ? "Multi-Claude " + shell.Version : "Multi-Claude " + next + " est disponible";
+            releaseNote.Text = step == "checking" ? "Recherche d'une nouvelle version…"
+                : step == "installing" || step == "ready" ? "Installation en cours, l'îlot va redémarrer."
+                : next == "" ? "Aucune version plus récente trouvée."
+                : auto ? "Tu as la version " + shell.Version + ". Le téléchargement est vérifié, et l'ancienne version est gardée."
+                : "Tu as la version " + shell.Version + ". Cette copie se met à jour depuis GitHub.";
+            check.IsEnabled = step == "";
+            install.IsEnabled = step == "";
+            install.Content = auto ? "Installer" : "Voir sur GitHub";
+            AutomationProperties.SetName(install, (string)install.Content);
+            install.Visibility = next == "" ? Visibility.Collapsed : Visibility.Visible;
+            check.Content = next == "" ? "Vérifier" : "Nouveautés";
+            AutomationProperties.SetName(check, next == "" ? "Vérifier les mises à jour" : "Voir les nouveautés");
+            check.Visibility = next != "" && !auto ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         void Help(Panel body)
         {
+            release = Ui.Text("", 14, "Ink", true);
+            releaseNote = Ui.Text("", 12, "Muted");
+            releaseNote.TextWrapping = TextWrapping.Wrap;
+            releaseNote.Margin = new Thickness(0, 3, 0, 0);
+            AutomationProperties.SetLiveSetting(releaseNote, AutomationLiveSetting.Polite);
+            check = Push("Vérifier", () => { if (Ui.Str(shell.Update, "version") == "") shell.Engine.Send("do", "check_update"); else shell.Browse(Ui.Str(shell.Update, "url")); });
+            install = Ui.Button("Installer", "Primary", (s, e) => shell.Upgrade());
+            install.Margin = new Thickness(8, 0, 0, 0);
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16, 0, 0, 0) };
+            buttons.Children.Add(check);
+            buttons.Children.Add(install);
+            var words = new StackPanel();
+            words.Children.Add(release);
+            words.Children.Add(releaseNote);
+            var top = new DockPanel { Margin = new Thickness(0, 0, 0, 18) };
+            DockPanel.SetDock(buttons, Dock.Right);
+            top.Children.Add(buttons);
+            top.Children.Add(words);
+            body.Children.Add(top);
+            News();
+
             Head(body, "Signaler un problème ou une idée", "La page GitHub s'ouvre déjà remplie. Rien ne part avant que tu valides là-bas. Il faut un compte GitHub, et le message sera public.");
             body.Children.Add(Choice(new[] { "Un problème", "Une idée" }, kind, rank => kind = rank));
 
             var title = Field(body, "En une phrase", subject, false);
             var text = Field(body, "Ce que tu faisais, et ce qui s'est passé", details, true);
-            var send = Ui.Button("Continuer sur GitHub", "Primary", (s, e) => Open(Report.Link(Issues, subject, details, kind == 1, facts ? Report.Facts(shell) : "")));
+            var send = Ui.Button("Continuer sur GitHub", "Primary", (s, e) => shell.Browse(Report.Link(Issues, subject, details, kind == 1, facts ? Report.Facts(shell) : "")));
             send.IsEnabled = subject.Trim() != "";
             title.TextChanged += (s, e) => { subject = title.Text; send.IsEnabled = subject.Trim() != ""; };
             text.TextChanged += (s, e) => details = text.Text;
@@ -335,7 +383,7 @@ namespace MultiClaude
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0) };
             row.Children.Add(send);
-            var all = Push("Voir les signalements", () => Open(Issues));
+            var all = Push("Voir les signalements", () => shell.Browse(Issues));
             all.Margin = new Thickness(8, 0, 0, 0);
             row.Children.Add(all);
             body.Children.Add(row);
@@ -351,12 +399,6 @@ namespace MultiClaude
             AutomationProperties.SetName(box, label);
             body.Children.Add(box);
             return box;
-        }
-
-        void Open(string link)
-        {
-            try { System.Diagnostics.Process.Start(link); }
-            catch (System.ComponentModel.Win32Exception) { shell.Say("Navigateur introuvable. L'adresse est : " + Issues, "error"); }
         }
 
         // --- Éléments

@@ -513,7 +513,6 @@ namespace MultiClaude
             {
                 var bars = (Bars)quotas.Children[2 * k + 1];
                 bars.Show(families.Count == 0 ? new List<int>() : families[k].Take(2).Select(l => Ui.Int(l, "left")).ToList());
-                bars.Work(running && Ui.Int(account, "busy") > 0);
                 var letter = (TextBlock)quotas.Children[2 * k];
                 letter.Tag = families.Count > 1 ? families[k].Key : null;
                 letter.TextTrimming = TextTrimming.None;
@@ -522,6 +521,7 @@ namespace MultiClaude
             Mark(several);
         }
 
+        public void Work(bool busy) { foreach (var bars in quotas.Children.OfType<Bars>()) bars.Work(busy); }
         public void Restart() { foreach (var bars in quotas.Children.OfType<Bars>()) bars.Restart(); }
 
         public void Mark(bool severalAccounts)
@@ -576,7 +576,6 @@ namespace MultiClaude
             // L'anneau suit la limite la plus basse, celle qui arrêtera le travail ; avec plusieurs quotas, le moins entamé.
             int left = families.Count == 0 ? -1 : families.Max(f => f.Min(l => Ui.Int(l, "left")));
             Ring.Show(left, Icons.Get(Ui.Str(account, "icon")), Ui.Str(account, "stale") != "" || !running);
-            Ring.Work(running && Ui.Int(account, "busy") > 0);
 
             table.Children.Clear();
             table.ColumnDefinitions.Clear();
@@ -752,6 +751,7 @@ namespace MultiClaude
                 Fade(Cell, unfold);
                 Fade(Brief, !unfold);
                 Pop(unfold ? (FrameworkElement)Cell : Brief, rank);
+                Pulse();
             }
             var view = unfold ? (FrameworkElement)Cell : Brief;
             view.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -769,7 +769,18 @@ namespace MultiClaude
         {
             Cell.Ring.Restart();
             Brief.Restart();
+            Pulse();
         }
+
+        // Seule la vue visible ondule, et rien ne bouge quand personne ne regarde (plein écran, session verrouillée).
+        bool busy, asleep;
+        void Pulse()
+        {
+            Cell.Ring.Work(busy && !asleep && unfolded);
+            Brief.Work(busy && !asleep && !unfolded);
+        }
+
+        public void Rest(bool on) { if (asleep == on) return; asleep = on; Pulse(); }
 
         // Orange : il attend une réponse ou une connexion. Vert : il travaille. Sans couleur : il est arrêté.
         void Feel(Dictionary<string, object> account)
@@ -798,13 +809,22 @@ namespace MultiClaude
 
         void Describe() { AutomationProperties.SetName(this, (highlighted ? "Au premier plan. " : "") + description); }
 
+        static readonly System.Web.Script.Serialization.JavaScriptSerializer print = new System.Web.Script.Serialization.JavaScriptSerializer();
+        string drawn;
+
         public void Apply(Dictionary<string, object> account, bool launch)
         {
             Running = Ui.Flag(account, "running");
+            // Le moteur envoie tous les comptes dès qu'un seul change : ne redessiner que celui-là.
+            var next = print.Serialize(account) + launch + Settings.Sessions + Settings.Tones;
+            if (next == drawn) return;
+            drawn = next;
             Feel(account);
             var limits = Ui.List(account, "limits").Where(l => Ui.Flag(l, "main")).ToList();
             Cell.Show(account, limits, launch);
             Brief.Show(account, limits.GroupBy(l => Ui.Str(l, "group")).ToList());
+            busy = Running && Ui.Int(account, "busy") > 0;
+            Pulse();
 
             var doing = Settings.Sessions && Tally.Words(account) != "" ? Tally.Words(account) : Ui.Doing(account);
             var stale = Ui.Str(account, "stale");
@@ -1020,8 +1040,10 @@ namespace MultiClaude
             ContextMenuOpening += (s, e) => { e.Handled = true; shell.Menus.General(strip); };
             var slow = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => { if (!fullscreen && !dragging) Settle(Reserved ? edge : Native.WorkArea().Top); }, Dispatcher);
             var quick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (s, e) => { WatchFullscreen(); WatchForeground(); }, Dispatcher);
+            Microsoft.Win32.SystemEvents.SessionSwitch += Lock;
             Closed += (s, e) =>
             {
+                Microsoft.Win32.SystemEvents.SessionSwitch -= Lock;  // événement global : il garderait l'îlot en mémoire
                 slow.Stop();
                 quick.Stop();
                 folding.Stop();
@@ -1274,8 +1296,24 @@ namespace MultiClaude
             fullscreen = on;
             Motion.Run(this, OpacityProperty, on ? 0 : 1, Motion.Base);
             IsHitTestVisible = !on;
-            if (backdrop != null) backdrop.Paused = on;
+            Rest();
             if (!on) shell.Ring();  // les alertes retenues
+        }
+
+        // Personne ne regarde : plus de vague ni de lecture de l'écran.
+        bool locked;
+        void Rest()
+        {
+            foreach (var chip in byKey.Values) chip.Rest(fullscreen || locked);
+            if (backdrop != null) backdrop.Paused = fullscreen || locked;
+        }
+
+        void Lock(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
+        {
+            if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionLock) locked = true;
+            else if (e.Reason == Microsoft.Win32.SessionSwitchReason.SessionUnlock) locked = false;
+            else return;
+            Rest();
         }
 
         // Le compte dont la fenêtre a le focus est mis en avant.
@@ -1336,7 +1374,7 @@ namespace MultiClaude
                     var key = Shell.KeyOf(account);
                     seen.Add(key);
                     Chip chip;
-                    if (!byKey.TryGetValue(key, out chip)) { chip = new Chip(key, shell); byKey[key] = chip; }
+                    if (!byKey.TryGetValue(key, out chip)) { chip = new Chip(key, shell); chip.Rest(fullscreen || locked); byKey[key] = chip; }
                     chip.Apply(account, Launches(key, Ui.Flag(account, "running")));
                     foreach (var pid in (IEnumerable)account["pids"]) owners[Convert.ToInt32(pid)] = key;
                 }

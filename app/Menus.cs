@@ -131,6 +131,8 @@ namespace MultiClaude
         List<Control> Everything()
         {
             var items = new List<Control>();
+            var version = Ui.Str(shell.Update, "version");
+            if (version != "" && Ui.Str(shell.Update, "step") != "installing") { items.Add(Item((Ui.Flag(shell.Update, "auto") ? "Installer" : "Voir") + " la version " + version + "…", shell.Upgrade)); items.Add(Line()); }
             // Les comptes absents de l'îlot : un clic les ouvre.
             foreach (var account in shell.Accounts().Where(a => !Ui.Flag(a, "running") || !shell.Bar.Shows(Shell.KeyOf(a))))
             {
@@ -140,7 +142,7 @@ namespace MultiClaude
                 var suffix = app == "antigravity" ? "" : app == "codex" ? " (Codex)" : " (Claude)";
                 items.Add(Item(verb + Ui.Str(account, "label") + suffix, () => shell.Show(key)));
             }
-            if (items.Count > 0) items.Add(Line());
+            if (items.Count > 0 && !(items[items.Count - 1] is Separator)) items.Add(Line());
             if (shell.Interrupted) items.Add(Item("Restaurer la connexion interrompue…", () => shell.Engine.Send("do", "menu")));
             if (shell.Alerts != null)
                 items.Add(Toggle("Silence pendant 1 heure", Ui.Flag(shell.Alerts, "quiet"), on => shell.Engine.Send("do", "alerts", "set", "quiet", "value", on)));
@@ -325,7 +327,7 @@ namespace MultiClaude
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
             row.Children.Add(new TextBlock
             {
-                Text = kind == "low" ? "\uE7BA" : kind == "back" ? "\uE72C" : kind == "waiting" ? "\uE8BD" : kind == "login" ? "\uE72E" : "\uE73E",
+                Text = kind == "low" ? "\uE7BA" : kind == "back" ? "\uE72C" : kind == "waiting" ? "\uE8BD" : kind == "login" ? "\uE72E" : kind == "update" ? "\uE896" : "\uE73E",
                 Foreground = Ui.Brush(kind == "low" || kind == "login" ? "Empty" : kind == "waiting" ? "Low" : "Plenty"),
                 FontFamily = Ui.Font("Icons"), FontSize = 15, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0),
             });
@@ -378,7 +380,7 @@ namespace MultiClaude
             words.TextWrapping = TextWrapping.Wrap;
             AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
             Body = words;
-            timer.Interval = TimeSpan.FromSeconds(level == "error" ? 9 : 3.5);
+            timer.Interval = TimeSpan.FromSeconds(level == "wait" ? 180 : level == "error" ? 9 : 3.5);  // « wait » : jusqu'au message suivant
             timer.Tick += (s, e) => { timer.Stop(); Vanish(); };
             Loaded += (s, e) => timer.Start();
             MouseLeftButtonUp += (s, e) => { timer.Stop(); Vanish(); };

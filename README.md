@@ -86,6 +86,12 @@ Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d
 
 Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
 
+### Mises à jour
+
+L'îlot annonce une nouvelle version une fois, puis la garde en haut du menu. Rien ne s'installe sans ton clic. Le téléchargement est comparé à son empreinte SHA-256, l'ancienne version est gardée dans `previous-version`, tes comptes ne sont pas touchés et l'îlot redémarre seul. La vérification interroge GitHub au lancement puis toutes les 6 heures, sans rien envoyer sur toi. La version 3.0.0 ne connaît pas encore cette annonce : télécharge la suivante à la main.
+
+Une copie clonée avec Git est prévenue aussi, mais se met à jour avec `git pull` puis `build.bat`.
+
 ### Signaler un problème
 
 Clic droit sur l'îlot, **Signaler un problème** : décris ce qui s'est passé, et la page GitHub s'ouvre déjà remplie. Rien n'est envoyé avant que tu valides sur GitHub. Les infos techniques jointes (version, Windows, style, nombre de comptes, dernière erreur) sont affichées avant, sans nom de compte, et tu peux les retirer. Le message est public et demande un compte GitHub.

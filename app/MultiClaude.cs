@@ -436,6 +436,12 @@ namespace MultiClaude
         public static int Motion { get { return Read("Motion", 2); } set { Write("Motion", value); } }  // rang dans Motion.Levels
         public static int Speed { get { return Read("Speed", 1); } set { Write("Speed", value); } }
 
+        public static string Announced  // dernière version annoncée : une seule fois par version
+        {
+            get { using (var key = Registry.CurrentUser.OpenSubKey(Key)) return key == null ? "" : key.GetValue("Announced") as string ?? ""; }
+            set { using (var key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue("Announced", value); }
+        }
+
         public static bool Tones { get { return Read("Tones", 1) != 0; } set { Write("Tones", value ? 1 : 0); } }  // couleur d'état des comptes
         public static bool Sessions { get { return Read("Sessions", 1) != 0; } set { Write("Sessions", value ? 1 : 0); } }
         public static bool HideFullscreen { get { return Read("HideFullscreen", 1) != 0; } set { Write("HideFullscreen", value ? 1 : 0); } }
@@ -529,6 +535,8 @@ namespace MultiClaude
             Engine.Start();
         }
 
+        public bool Fresh;  // première ouverture après une mise à jour
+        public Dictionary<string, object> Update { get { return last != null && last.ContainsKey("update") ? Ui.Map(last["update"]) : null; } }
         public string Version { get { return Ui.Str(last, "version"); } }
         public bool Interrupted { get { return Ui.Flag(last, "interrupted"); } }
         public IEnumerable<Dictionary<string, object>> Accounts() { return Ui.List(last, "apps").SelectMany(app => Ui.List(app, "accounts")); }
@@ -546,6 +554,7 @@ namespace MultiClaude
             var status = Ui.Map(state["status"]);
             int id = Ui.Int(status, "id");
             foreach (var alert in Ui.List(Alerts, "events").Where(a => Ui.Int(a, "id") > rung)) { held.Add(alert); rung = Ui.Int(alert, "id"); }
+            News();
             Ring();
             if (id != said) { said = id; Say(Ui.Str(status, "text"), Ui.Str(status, "level")); }
 
@@ -559,6 +568,50 @@ namespace MultiClaude
             question = new Box(Ui.Str(wanted, "text"), Ui.Str(wanted, "yes"),
                 answer => Engine.Send("do", "answer", "ok", true), () => Engine.Send("do", "answer", "ok", false));
             question.Appear(Bar.Bounds());
+        }
+
+        // Une nouvelle version : annoncée une fois, puis gardée en haut du menu.
+        void News()
+        {
+            if (Fresh) { Fresh = false; Say("Multi-Claude est à jour : version " + Version, "ok"); }
+            var step = Ui.Str(Update, "step");
+            if (step == "ready") { Restart(); return; }
+            var version = Ui.Str(Update, "version");
+            if (version == "" || version == Settings.Announced) return;
+            Settings.Announced = version;
+            var line = new Dictionary<string, object>();
+            line["app"] = "update";
+            line["kind"] = "update";
+            line["text"] = "Multi-Claude " + version + " est disponible";
+            held.Add(line);
+        }
+
+        // Rien ne s'installe sans ce clic.
+        public void Upgrade()
+        {
+            var version = Ui.Str(Update, "version");
+            if (version == "" || Ui.Str(Update, "step") != "") return;
+            if (!Ui.Flag(Update, "auto")) { Browse(Ui.Str(Update, "url")); return; }
+            Ask(new Box("Installer Multi-Claude " + version + " ? L'îlot redémarre tout seul. Tes comptes restent ouverts.", "Installer",
+                text => { Engine.Send("do", "update"); Say("Installation de la version " + version + "…", "wait"); }, null));
+        }
+
+        public void Browse(string link)
+        {
+            if (!link.StartsWith("https://github.com/Karmadibsa/multi-claude/")) return;
+            try { Process.Start(link); }
+            catch (System.ComponentModel.Win32Exception) { Say("Navigateur introuvable. L'adresse est : " + link, "error"); }
+        }
+
+        // Les fichiers sont remplacés : la nouvelle version attend que celle-ci soit fermée, puis s'ouvre.
+        bool restarting;
+        void Restart()
+        {
+            if (restarting) return;
+            restarting = true;
+            try { Process.Start(new ProcessStartInfo(Program.Exe, "--after " + Process.GetCurrentProcess().Id) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Program.Exe) }); }
+            catch (System.ComponentModel.Win32Exception) { Say("La mise à jour est installée. Relance Multi-Claude pour l'utiliser.", "ok"); return; }
+            Quit();
         }
 
         public Dictionary<string, object> Alerts { get { return last != null && last.ContainsKey("alerts") ? Ui.Map(last["alerts"]) : null; } }
@@ -622,6 +675,7 @@ namespace MultiClaude
         // Le clic sur un compte : sa fenêtre passe devant ; fermé, il s'ouvre ; déconnecté, il se connecte.
         public void Show(string key)
         {
+            if (key.StartsWith("update|")) { Upgrade(); return; }
             var account = Find(key);
             if (account == null) return;
             if (Ui.Str(account, "name") != "" && Ui.Flag(account, "signed_out")) { Do("login", account); return; }
@@ -663,6 +717,12 @@ namespace MultiClaude
         static int Main(string[] args)
         {
             Exe = Process.GetCurrentProcess().MainModule.FileName;
+            // Après une mise à jour : laisser l'ancienne version se fermer.
+            bool fresh = args.Length == 2 && args[0] == "--after";
+            int before;
+            if (fresh && int.TryParse(args[1], out before))
+                try { using (var old = Process.GetProcessById(before)) old.WaitForExit(15000); }
+                catch (ArgumentException) { }  // déjà fermée
             bool created;
             using (var mutex = new Mutex(true, "MultiClaude.Single", out created))
             {
@@ -678,7 +738,7 @@ namespace MultiClaude
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Motion.Load();
                 Look.Use(Settings.Style);
-                var shell = new Shell();
+                var shell = new Shell { Fresh = fresh };
                 app.Startup += (s, e) =>
                 {
                     shell.Start(backend);

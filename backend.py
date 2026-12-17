@@ -62,6 +62,7 @@ del os.environ[HOME_VAR]  # ne pas le transmettre aux applications lancées
 QUOTA_SECONDS = 300
 SCAN_SECONDS = 15
 ACTIVITY_SECONDS = 2
+UPDATE_SECONDS = 6 * 3600  # une requête à GitHub, sans rien y envoyer
 AGY = ("antigravity", None)
 DISPLAY = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
 LABELS = engine.RUNTIME_DIR / "labels.json"  # noms d'affichage ; les dossiers des profils ne bougent pas
@@ -76,6 +77,22 @@ ERRORS = {
     "too many requests — try again later": "trop de requêtes, nouvel essai bientôt",
     "network unavailable": "réseau indisponible",
 }
+
+UPDATE_ERRORS = {
+    "The download": "Le téléchargement a échoué ou ne correspond pas à l'original.",
+    "Could not reach": "GitHub est injoignable.",
+    "This release cannot": "Cette version ne peut pas être vérifiée.",
+    "The release archive": "L'archive de cette version est incomplète.",
+    "Could not write": "Le dossier de Multi-Claude est protégé en écriture.",
+    "A file could not": "Un fichier est utilisé par un autre programme.",
+}
+
+
+def update_error(text: str) -> str:
+    for start, french in UPDATE_ERRORS.items():
+        if text.startswith(start):
+            return french + " Rien n'a changé."
+    return text  # cas rares, avec un dossier à regarder : garder le message exact
 
 
 def remaining(used: float) -> int:
@@ -120,7 +137,8 @@ class Backend:
         self.codex_main: str | None = None
         self.interrupted = False
         self.fetching = False
-        self.next_fetch = self.next_scan = 0.0
+        self.next_fetch = self.next_scan = self.next_check = 0.0
+        self.update = {"version": "", "url": "", "auto": False, "step": ""}  # step : checking, installing, ready
         self.last_fetch: float | None = None
         self.status = {"text": "", "level": "info", "id": 0}
         self.question: dict | None = None
@@ -222,6 +240,30 @@ class Backend:
 
         threading.Thread(target=work, daemon=True).start()
 
+    def check_update(self) -> None:
+        """Cherche une version plus récente, sans jamais l'installer d'elle-même."""
+        self.next_check = time.monotonic() + UPDATE_SECONDS
+        if self.update["step"]:
+            return
+        self.update = {**self.update, "step": "checking"}
+        threading.Thread(target=lambda: self.messages.put(("release", engine.newest_release())), daemon=True).start()
+
+    def install_update(self) -> None:
+        if self.update["step"] or not self.update["auto"]:
+            return
+        self.update = {**self.update, "step": "installing"}
+
+        def work() -> None:
+            try:
+                engine.apply_release_update()
+            except RuntimeError as error:
+                self.say(update_error(str(error)), "error")
+                self.messages.put(("installed", ""))
+            else:
+                self.messages.put(("installed", "ready"))  # l'application redémarre
+
+        self.actions.submit(work)  # jamais pendant l'ouverture ou la fermeture d'un compte
+
     def find_icons(self) -> None:
         """Les icônes des applications installées : le logo du paquet Windows, sinon celui du programme."""
         icons = {AGY[0]: str(self.agy.exe)} if self.agy.installed else {}
@@ -299,7 +341,7 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"version": engine.MANAGER_VERSION, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        return {"version": engine.MANAGER_VERSION, "update": self.update, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
@@ -333,7 +375,7 @@ class Backend:
         threading.Thread(target=self.find_icons, daemon=True).start()
         while True:
             try:
-                self.handle(*self.messages.get(timeout=0.5))
+                self.handle(*self.messages.get(timeout=2))
                 while True:
                     self.handle(*self.messages.get_nowait())
             except Empty:
@@ -343,6 +385,8 @@ class Backend:
                 self.scan()
             if now >= self.next_fetch or self.reset_passed(now):
                 self.fetch()
+            if now >= self.next_check:
+                self.check_update()
             self.alert_quotas()
             state = json.dumps(self.state(), ensure_ascii=False)
             if state != self.sent:
@@ -370,6 +414,13 @@ class Backend:
                 self.alerts.sessions(key, self.label(key), self.working(key) if key in self.running else None, now)
         elif kind == "fetched":
             self.fetching, self.last_fetch = False, time.monotonic()
+        elif kind == "release":
+            version, url, auto = data[0] or ("", "", False)
+            if not version and self.update["version"]:
+                version, url, auto = (self.update[name] for name in ("version", "url", "auto"))  # hors ligne : la garder
+            self.update = {"version": version, "url": url, "auto": auto, "step": ""}
+        elif kind == "installed":
+            self.update = {**self.update, "step": data[0]}
         elif kind == "ask":
             self.question, self.answer = data
         elif kind == "refresh":
@@ -393,6 +444,10 @@ class Backend:
             self.alerts.push("done", (app_key, name), "Voilà à quoi ressemble une alerte", time.time())
         elif kind == "alerts":
             self.alerts.change(order, time.time())
+        elif kind == "check_update":
+            self.check_update()
+        elif kind == "update":
+            self.install_update()
         elif kind == "menu":
             self.console(str(HERE / "main.py"))
         elif app_key in engine.APPS and kind in ("open", "close", "login", "new"):

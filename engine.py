@@ -399,6 +399,15 @@ def _release_update() -> tuple[str, str] | None:
     return f"Version {release[0]}", f"{_GITHUB_URL}/releases/tag/{release[0]}"
 
 
+def newest_release() -> tuple[str, str, bool] | None:
+    """(version, release page, whether this copy can install it by itself), or None when up to date or offline."""
+    release = _newest_release()
+    if release is None:
+        return None
+    tag = release[0]
+    return tag[1:], f"{_GITHUB_URL}/releases/tag/{tag}", not _is_checkout() and can_auto_update()
+
+
 def _source_file_hashes(revision: str) -> dict[str, str] | None:
     tree = _github_data(f"git/trees/{revision}")
     if not isinstance(tree, dict) or tree.get("truncated"):

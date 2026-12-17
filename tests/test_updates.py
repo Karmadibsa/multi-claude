@@ -150,3 +150,51 @@ class InstallTests(unittest.TestCase):
         with mock.patch.object(engine.os, "replace", side_effect=locked):
             self.refused(_zip(_files()))
         self.assertFalse((self.root / "docs" / "ilot.png").exists())
+
+
+class IslandTests(unittest.TestCase):
+    """What the island shows, and that nothing is installed without the user's click."""
+
+    def setUp(self) -> None:
+        import backend
+        self.backend = backend.Backend(lambda line: None)
+        self.error = backend.update_error
+
+    def drain(self) -> None:
+        self.backend.actions.shutdown(wait=True)
+        while not self.backend.messages.empty():
+            self.backend.handle(*self.backend.messages.get())
+
+    def test_a_source_copy_is_told_but_never_installs(self) -> None:
+        with (mock.patch.object(engine, "_github_data", return_value=[_release("v99.0.0")]),
+              mock.patch.object(engine, "_is_checkout", return_value=True)):
+            self.assertEqual(engine.newest_release(), ("99.0.0", f"{REPO}/releases/tag/v99.0.0", False))
+
+    def test_a_known_version_survives_a_network_failure(self) -> None:
+        self.backend.handle("release", ("99.0.0", "url", True))
+        self.backend.handle("release", None)
+        self.assertEqual(self.backend.update, {"version": "99.0.0", "url": "url", "auto": True, "step": ""})
+
+    def test_installs_only_on_demand_and_only_once(self) -> None:
+        with mock.patch.object(engine, "apply_release_update") as apply:
+            self.backend.command({"do": "update"})  # nothing to install yet
+            self.backend.handle("release", ("99.0.0", "url", False))
+            self.backend.command({"do": "update"})  # this copy cannot
+            apply.assert_not_called()
+            self.backend.handle("release", ("99.0.0", "url", True))
+            apply.assert_not_called()
+            self.backend.command({"do": "update"})
+            self.backend.command({"do": "update"})
+            self.drain()
+        apply.assert_called_once_with()
+        self.assertEqual(self.backend.update["step"], "ready")
+
+    def test_a_failure_is_explained_and_can_be_retried(self) -> None:
+        self.backend.handle("release", ("99.0.0", "url", True))
+        with mock.patch.object(engine, "apply_release_update", side_effect=RuntimeError("The download failed. Nothing was changed.")):
+            self.backend.command({"do": "update"})
+            self.drain()
+        self.assertEqual(self.backend.update["step"], "")
+        self.assertEqual(self.backend.status["level"], "error")
+        self.assertIn("Rien n'a changé", self.backend.status["text"])
+        self.assertEqual(self.error("An earlier update stopped midway."), "An earlier update stopped midway.")

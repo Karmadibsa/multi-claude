@@ -6,6 +6,8 @@
 
 - Le ZIP contient son propre Python : il n'y a plus rien à installer avant de lancer Multi-Claude.
 - Chaque compte se colore selon son état : orange s'il a besoin de toi, vert s'il travaille, sans couleur s'il est arrêté. Cela se désactive dans les réglages.
+- Une nouvelle version est annoncée dans l'îlot et s'installe d'un clic : téléchargement vérifié, ancienne version gardée, redémarrage automatique.
+- Moins de processeur : seule la vue visible ondule, seul un compte qui a changé est redessiné, et tout s'arrête en plein écran ou session verrouillée.
 - « Signaler un problème » ouvre une issue GitHub déjà remplie, à relire et à valider soi-même.
 - Le menu, les réglages, les messages et les comptes partagent les mêmes animations : la sélection glisse, les contenus se fondent, et chaque geste peut être interrompu. Les réglages d'animation s'appliquent partout.
 - Les réglages ont leur propre page, avec l'apparence, l'îlot, les alertes et les comptes. Le menu ne garde que les actions rapides.
