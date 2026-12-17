@@ -259,6 +259,15 @@ def _write_cache(cache: dict) -> None:
     engine._write_atomic(_CACHE_FILE, json.dumps(cache, indent=2).encode("utf-8"))
 
 
+def _load_cache_for_update() -> dict:
+    """Like _load_cache, but an unreadable file raises: rewriting it would drop the other entries."""
+    try:
+        cache = json.loads(_CACHE_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    return cache if isinstance(cache, dict) else {}
+
+
 def _cookie_file_id(profile: str) -> list[int] | None:
     try:
         info = (Path(profile) / "Network" / "Cookies").stat()
@@ -267,35 +276,82 @@ def _cookie_file_id(profile: str) -> list[int] | None:
     return [info.st_dev, info.st_ino, getattr(info, "st_birthtime_ns", info.st_ctime_ns)]
 
 
-def _cache_get_session(name: str) -> str | None:
-    entry = _load_cache().get(name)
-    cookie_file = _cookie_file_id(name)
-    if not isinstance(entry, dict) or cookie_file is None or entry.get("cookie_file") != cookie_file:
+def _login_id(profile: str) -> dict | None:
+    """What a cached session belongs to: this cookie file, its encryption key and the account.
+    The last two stay readable while the app runs; "" means unknown."""
+    cookie_file = _cookie_file_id(profile)
+    if cookie_file is None:
         return None
+    try:
+        key = hashlib.sha256(_master_key(Path(profile))).hexdigest()
+    except (OSError, ValueError, KeyError, TypeError):
+        key = ""
+    try:
+        config = json.loads((Path(profile) / "config.json").read_text(encoding="utf-8-sig"))
+        uuid = config.get("lastKnownAccountUuid") if isinstance(config, dict) else None
+    except (OSError, ValueError):
+        uuid = None
+    account = hashlib.sha256(uuid.encode("utf-8")).hexdigest() if isinstance(uuid, str) and uuid else ""
+    return {"cookie_file": cookie_file, "key": key, "account": account}
+
+
+def _same_login(entry: object, login: dict | None) -> bool:
+    if not isinstance(entry, dict) or login is None or entry.get("cookie_file") != login["cookie_file"]:
+        return False
+    # Entries from older versions have no key or account: unknown is not a mismatch.
+    return all(not entry.get(part) or not login[part] or entry[part] == login[part] for part in ("key", "account"))
+
+
+def _entry_session(entry: object) -> str | None:
     try:
         return _dpapi_unprotect(base64.b64decode(entry["session"])).decode("utf-8")
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
-def _cache_put_session(name: str, session_key: str, cookie_file: list[int]) -> None:
+def _cache_get_session(name: str) -> str | None:
+    entry = _load_cache().get(name)
+    return _entry_session(entry) if _same_login(entry, _login_id(name)) else None
+
+
+def _prune(cache: dict) -> dict:
+    """Without the sessions of deleted, renamed or replaced profiles."""
+    return {name: entry for name, entry in cache.items()
+            if name == "_quotas" or (isinstance(entry, dict) and entry.get("cookie_file")
+                                     and entry["cookie_file"] == _cookie_file_id(name))}
+
+
+def _cache_put_session(name: str, session_key: str, login: dict) -> None:
     try:
         blob = base64.b64encode(_dpapi_protect(session_key.encode("utf-8"))).decode("ascii")
         with engine.file_lock(_CACHE_FILE.with_suffix(".lock")):
-            cache = _load_cache()
-            cache[name] = {"session": blob, "cookie_file": cookie_file}
+            cache = _prune(_load_cache_for_update())
+            cache[name] = {"session": blob, **login}
             _write_cache(cache)
     except OSError:
         pass
 
 
-def _cache_drop(name: str) -> None:
+def _cache_drop(name: str, session_key: str) -> None:
+    """Forget a rejected session, unless a newer one took its place."""
     try:
         with engine.file_lock(_CACHE_FILE.with_suffix(".lock")):
-            cache = _load_cache()
-            if name in cache:
+            cache = _load_cache_for_update()
+            if name in cache and _entry_session(cache[name]) in (None, session_key):
                 del cache[name]
                 _write_cache(cache)
+    except OSError:
+        pass
+
+
+def forget_removed_sessions() -> None:
+    """Call after deleting or renaming profiles, so none of their sessions stay on disk."""
+    try:
+        with engine.file_lock(_CACHE_FILE.with_suffix(".lock")):
+            cache = _load_cache_for_update()
+            kept = _prune(cache)
+            if len(kept) != len(cache):
+                _write_cache(kept)
     except OSError:
         pass
 
@@ -460,7 +516,7 @@ def _save_quota(result: ProfileUsage, started: float) -> None:
         return
     try:
         with engine.file_lock(_CACHE_FILE.with_suffix(".lock")):
-            cache = _load_cache()
+            cache = _load_cache_for_update()
             saved = cache.get("_quotas")
             now = time.time()
             quotas = ({key: entry for key, entry in saved.items() if _quota_entry_is_current(entry, now)}
@@ -510,12 +566,15 @@ def _fetch_claude(name: str, profile_dir: Path) -> ProfileUsage:
     res = ProfileUsage(name=name)
     profile_dir = engine.claude_profile_userdata(profile_dir)
     cache_key = str(profile_dir.resolve())
-    cookie_file = _cookie_file_id(cache_key)
-
-    status, session, cf = _read_session(profile_dir)
+    for _ in range(2):  # a sign-in may replace the files while they are read
+        login = _login_id(cache_key)
+        status, session, cf = _read_session(profile_dir)
+        stable = login == _login_id(cache_key)
+        if stable:
+            break
     if status == "live":
-        if cookie_file is not None:
-            _cache_put_session(cache_key, session, cookie_file)
+        if stable and login is not None:
+            _cache_put_session(cache_key, session, login)
     else:
         session = _cache_get_session(cache_key) if status == "locked" else None
         cf = None
@@ -561,7 +620,7 @@ def _fetch_claude(name: str, profile_dir: Path) -> ProfileUsage:
     except (HTTPException, OSError, ValueError, KeyError) as exc:
         _set_usage_error(res, exc)
         if isinstance(exc, urllib.error.HTTPError) and exc.code == 401:
-            _cache_drop(cache_key)  # token rotated — drop it so the next read re-captures
+            _cache_drop(cache_key, session)  # token rotated — drop it so the next read re-captures
     return res
 
 

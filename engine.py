@@ -513,9 +513,14 @@ def _profile_path(name: str, profiles_dir: Path | None = None) -> Path:
         raise ValueError(f"Invalid profile name: {name!r}")
     profiles_dir = profiles_dir or PROFILES_DIR
     profile = profiles_dir / name
-    if profile.is_symlink() or profile.resolve().parent != profiles_dir.resolve():
+    # Comparing the whole path also rejects links and 8.3 names that lead to another profile.
+    if profile.is_symlink() or not _same_path(profile.resolve(), profiles_dir.resolve() / name):
         raise ValueError(f"Profile must be a directory inside {profiles_dir}")
     return profile
+
+
+def _same_path(a: Path, b: Path) -> bool:
+    return os.path.normcase(a) == os.path.normcase(b)
 
 
 def create_profile(name: str) -> Path:
@@ -875,7 +880,10 @@ def _codex_profile_auth(name: str, profiles_dir: Path | None = None) -> Path:
     profile = _profile_path(name, profiles_dir)
     if not profile.is_dir():
         raise RuntimeError(f"Codex profile '{name}' does not exist.")
-    return profile / ".codex" / "auth.json"
+    home = profile / ".codex"
+    if not _same_path(home.resolve(), profile.resolve() / ".codex"):
+        raise RuntimeError(f"The .codex folder of '{name}' leads outside its profile.")
+    return home / "auth.json"
 
 
 def codex_profile_has_auth(name: str) -> bool:
@@ -887,9 +895,9 @@ def _matching_codex_profiles(
 ) -> Iterator[tuple[str, Path, bytes]]:
     for profile in list_profiles(profiles_dir):
         try:
-            path = _profile_path(profile.name, profiles_dir) / ".codex" / "auth.json"
+            path = _codex_profile_auth(profile.name, profiles_dir)
             data, saved = _codex_auth(path)
-        except (OSError, ValueError):
+        except (OSError, RuntimeError, ValueError):
             continue
         if saved == identity:
             yield profile.name, path, data

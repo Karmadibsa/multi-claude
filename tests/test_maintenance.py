@@ -1611,12 +1611,138 @@ class MaintenanceTests(unittest.TestCase):
         profile = str(self.root)
         with (mock.patch.object(usage, "_dpapi_protect", side_effect=lambda data: data),
               mock.patch.object(usage, "_dpapi_unprotect", side_effect=lambda data: data)):
-            usage._cache_put_session(profile, "old-session", usage._cookie_file_id(profile))
+            usage._cache_put_session(profile, "old-session", usage._login_id(profile))
             self.assertEqual(usage._cache_get_session(profile), "old-session")
             replacement = cookies.with_name("replacement")
             replacement.write_bytes(b"new cookies")
             replacement.replace(cookies)
             self.assertIsNone(usage._cache_get_session(profile))
+
+    def _cached_profile(self, name: str = "work", session: str = "session-A") -> Path:
+        profile = self.profiles / name
+        (profile / "Network").mkdir(parents=True)
+        (profile / "Network" / "Cookies").write_bytes(b"cookies")
+        self._login_files(profile, b"key-A", "account-A")
+        usage._cache_put_session(str(profile), session, usage._login_id(str(profile)))
+        return profile
+
+    @staticmethod
+    def _login_files(profile: Path, key: bytes, account: str) -> None:
+        encrypted = base64.b64encode(b"DPAPI" + usage._dpapi_protect(key)).decode("ascii")
+        (profile / "Local State").write_text(json.dumps({"os_crypt": {"encrypted_key": encrypted}}), encoding="utf-8")
+        (profile / "config.json").write_text(json.dumps({"lastKnownAccountUuid": account}), encoding="utf-8")
+
+    def test_cached_session_is_tied_to_its_key_and_account(self) -> None:
+        profile = self._cached_profile()
+        for key, account, expected in ((b"key-A", "account-A", "session-A"),  # same key, encrypted again
+                                       (b"key-A", "account-B", None), (b"key-B", "account-A", None)):
+            with self.subTest(key=key, account=account):
+                self._login_files(profile, key, account)
+                self.assertEqual(usage._cache_get_session(str(profile)), expected)
+        cache = usage._CACHE_FILE.read_text(encoding="utf-8")
+        for secret in ("session-A", "account-A", "key-A"):
+            self.assertNotIn(secret, cache)
+
+    def test_cached_sessions_of_older_versions_still_work(self) -> None:
+        profile = self._cached_profile()
+        cache = usage._load_cache()
+        for part in ("key", "account"):
+            del cache[str(profile)][part]
+        usage._write_cache(cache)
+        self.assertEqual(usage._cache_get_session(str(profile)), "session-A")
+
+    def test_deleted_renamed_and_recreated_profiles_leave_no_session(self) -> None:
+        kept, deleted, renamed = (self._cached_profile(name) for name in ("kept", "deleted", "renamed"))
+        usage._save_quota(usage.ProfileUsage("kept", ok=True, quota_key="q"), usage.time.time())
+        with mock.patch.object(engine, "desktop_dir", return_value=self.root):
+            engine.delete_profile("deleted")
+            engine.rename_profile("renamed", "new-name")
+        usage.forget_removed_sessions()
+        self.assertEqual(set(usage._load_cache()), {str(kept), "_quotas"})
+        (deleted / "Network").mkdir(parents=True)
+        (deleted / "Network" / "Cookies").write_bytes(b"cookies")
+        self.assertIsNone(usage._cache_get_session(str(deleted)))
+
+    def test_unreadable_or_damaged_cache_does_not_lose_other_accounts(self) -> None:
+        work, other = self._cached_profile(), self._cached_profile("other")
+        with mock.patch.object(engine.Path, "read_text", side_effect=PermissionError("busy")):
+            usage._cache_put_session(str(work), "new", {"cookie_file": usage._cookie_file_id(str(work))})
+        self.assertEqual(usage._cache_get_session(str(other)), "session-A")
+        self.assertEqual(usage._cache_get_session(str(work)), "session-A")
+        usage._CACHE_FILE.write_text('{"broken"', encoding="utf-8")
+        self.assertIsNone(usage._cache_get_session(str(work)))
+        usage._cache_put_session(str(work), "session-B", usage._login_id(str(work)))
+        self.assertEqual(usage._cache_get_session(str(work)), "session-B")
+
+    def test_rejected_session_does_not_remove_a_newer_one(self) -> None:
+        profile = str(self._cached_profile(session="newer"))
+        usage._cache_drop(profile, "older")
+        self.assertEqual(usage._cache_get_session(profile), "newer")
+        usage._cache_drop(profile, "newer")
+        self.assertNotIn(profile, usage._load_cache())
+
+    def test_login_replaced_while_reading_is_read_again(self) -> None:
+        profile = self._cached_profile()
+        reads = iter(("old", "new"))
+
+        def read(_path):
+            session = next(reads)
+            self._login_files(profile, b"key-B", "account-B")  # swapped during the first read
+            return "live", session, None
+
+        with (mock.patch.object(usage, "_read_session", side_effect=read),
+              mock.patch.object(usage, "_api_get", return_value=[])):
+            usage._fetch_claude("work", profile)
+        self.assertEqual(usage._cache_get_session(str(profile.resolve())), "new")
+
+    def test_concurrent_processes_keep_every_session(self) -> None:
+        profiles = [self._cached_profile(f"p{index}") for index in range(4)]
+        script = ("import sys, usage; from pathlib import Path; usage._CACHE_FILE = Path(sys.argv[1]);"
+                  "[usage._cache_put_session(sys.argv[2], f's{n}', usage._login_id(sys.argv[2])) for n in range(25)]")
+        workers = [subprocess.Popen([engine.sys.executable, "-B", "-c", script, str(usage._CACHE_FILE), str(profile)],
+                                    cwd=engine.PROJECT_DIR) for profile in profiles]
+        for worker in workers:
+            self.assertEqual(worker.wait(60), 0)
+        self.assertEqual([usage._cache_get_session(str(profile)) for profile in profiles], ["s24"] * 4)
+
+    def _junction(self, link: Path, target: Path) -> None:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, check=True)
+
+    def test_profile_operations_never_follow_links_out_of_the_profile(self) -> None:
+        outside, work = self.root / "outside", self.profiles / "work"
+        for folder in (outside, work):
+            folder.mkdir(parents=True)
+            (folder / "keep.txt").write_text("keep")
+        self._junction(self.profiles / "alias", work)
+        self._junction(self.profiles / "external", outside)
+        with mock.patch.object(engine, "desktop_dir", return_value=self.root):
+            for name in ("alias", "external"):
+                for action in (engine.delete_profile, engine.launch_profile,
+                               lambda name: engine.rename_profile(name, "new")):
+                    with self.subTest(name=name), self.assertRaisesRegex(ValueError, "directory inside"):
+                        if action is engine.launch_profile:
+                            action(name, self.root / "claude.exe")
+                        else:
+                            action(name)
+            self._junction(self.profiles / "linked" / "sub" / "link", outside)
+            engine.delete_profile("linked")
+        self.assertFalse((self.profiles / "linked").exists())
+        self.assertTrue((outside / "keep.txt").exists() and (work / "keep.txt").exists())
+
+    def test_codex_login_is_not_written_through_a_link(self) -> None:
+        outside = self.root / "outside"
+        outside.mkdir()
+        self._junction(self.profiles / "work" / ".codex", outside)
+        with self.assertRaisesRegex(RuntimeError, "outside its profile"):
+            engine._codex_profile_auth("work")
+
+    def test_profile_names_ignore_case_but_not_windows_devices(self) -> None:
+        (self.profiles / "Work").mkdir(parents=True)
+        self.assertTrue(engine._profile_path("work").is_dir())
+        for name in ("..", "a/b", "a\\b", "NUL", "com1.txt", "name.", "file:stream", ""):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                engine._profile_path(name)
 
     def test_bad_account_does_not_break_other_usage_results(self) -> None:
         bad = self.root / "bad" / ".codex"

@@ -1098,6 +1098,7 @@ def do_rename(state: State) -> None:
     try:
         _check_profiles_closed([name])
         engine.rename_profile(name, new)
+        usage.forget_removed_sessions()
         _invalidate_usage(engine.current_app(), name, new)
         state.refresh()
         state.cursor = state.profiles.index(new) + 1
@@ -1138,6 +1139,7 @@ def do_delete(state: State) -> None:
             failed.append(f"{n} ({e})")
         else:
             deleted.append(n)
+    usage.forget_removed_sessions()  # also after a partial deletion
     if deleted:
         _invalidate_usage(engine.current_app(), *deleted)
     state.checked.clear()
@@ -1307,10 +1309,10 @@ def login_flow(name: str) -> bool:
         slot = engine.slot_candidates(app)[0]
 
     _full_clear()
-    profile = engine.PROFILES_DIR / name
     try:
+        profile = engine._profile_path(name)
         replacing = profile.is_dir() and any(profile.iterdir())
-    except OSError as e:
+    except (OSError, ValueError) as e:
         pause(f"  {RED}Could not read profile '{name}': {e}{RESET}   [Enter] ")
         return False
     print(f"\n  {BOLD}Sign in '{name}'{RESET}\n")
