@@ -15,5 +15,9 @@ usage_cache.json.tmp
 ClaudeProfiles/
 CodexProfiles/
 
+# Left by an in-place update
+/previous-version*/
+/.update-*/
+
 # Built by build.bat
 /MultiClaude.exe

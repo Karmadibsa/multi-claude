@@ -32,7 +32,9 @@ Il faut Windows 10 ou 11, [Python](https://www.python.org/downloads/windows/) 3.
 
 L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**, puis **Exécuter quand même**. Tu peux aussi le compiler toi-même, voir [Développement](#développement).
 
-Pour mettre à jour, quitte Multi-Claude puis décompresse la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes.
+Pour mettre à jour depuis une version plus récente que la 3.0.0, lance `python main.py` : quand une version est disponible, la touche **Y** la télécharge, vérifie son empreinte et l'installe. Quitte puis relance ensuite Multi-Claude. Tu peux aussi quitter Multi-Claude et décompresser la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes.
+
+Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING.md#revenir-en-arrière).
 
 ## Utilisation
 
@@ -83,7 +85,7 @@ Il n'y a ni serveur Multi-Claude, ni statistiques d'utilisation.
 - **Antigravity :** le quota est demandé à l'application elle-même, sur ton PC, avec le jeton local qu'elle dépose dans ton dossier utilisateur.
 - **État « travaille » :** seuls les états des sessions sont relevés, pas le contenu des conversations.
 - **Style verre :** la bande d'écran derrière l'îlot est lue pour être floutée. L'image reste en mémoire.
-- **Mises à jour :** le gestionnaire en console consulte GitHub au démarrage.
+- **Mises à jour :** le gestionnaire en console consulte GitHub au démarrage, pour les versions de Multi-Claude.
 
 Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes connexions. Ne les partage jamais. Git les ignore.
 
@@ -110,7 +112,7 @@ python tools/package.py 3.0.0
 python -m unittest discover
 ```
 
-Ces tests couvrent le gestionnaire d'origine, pas l'îlot.
+Ces tests couvrent le gestionnaire et les mises à jour, pas l'îlot. La publication d'une version et le retour arrière sont décrits dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

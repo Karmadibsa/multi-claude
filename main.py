@@ -1694,13 +1694,13 @@ def _show_update(update: str, url: str) -> bool:
         if key not in ("g", "y"):
             continue
         if key == "y" and auto_update:
-            _draw([*lines, f"  {DIM}Updating from Git…{RESET}"])
+            _draw([*lines, f"  {DIM}Updating…{RESET}"])
             try:
-                engine.apply_source_update()
+                engine.apply_update()
             except RuntimeError as e:
                 status = f"  {RED}{e}{RESET}"
                 continue
-            _draw([*lines, f"  {GREEN}Update installed. Press any key to close the manager, then reopen it.{RESET}"])
+            _draw([*lines, f"  {GREEN}Update installed. Press any key to close, then restart Multi-Claude.{RESET}"])
             getkey()
             return False
         target_url = url if key == "g" else download_url

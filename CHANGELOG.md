@@ -1,12 +1,15 @@
 # Changelog
 
-[Release instructions](.github/signpath/SETUP.md#publish-a-windows-release)
+[Publier une version](CONTRIBUTING.md)
 
 ## Multi-Claude, prochaine version
 
 - Reconnecter un compte Claude garde ses réglages et ses sessions locales : seule la connexion est remplacée. Un échec, une annulation ou une coupure remet le compte dans son état d'avant.
 - La connexion gardée pour lire les quotas d'une fenêtre ouverte est oubliée dès que le compte change, ou que son profil est supprimé, renommé ou reconnecté.
 - Un lien de dossier ou un nom court Windows ne peut plus désigner un autre compte, ni faire écrire une connexion Codex hors de son dossier.
+- Les mises à jour proposées sont désormais celles de Multi-Claude, plus celles d'AI Multi-Instance. Depuis le gestionnaire en console (`python main.py`), une installation ZIP se met à jour sur place après vérification du SHA-256, sans toucher à `ClaudeProfiles/`, `CodexProfiles/` ni `data/`. L'ancienne version reste dans `previous-version/`.
+- La v3.0.0 suit encore AI Multi-Instance et n'annonce pas les versions de Multi-Claude : installe la suivante à la main.
+- Chaque version est testée et compilée automatiquement, et livrée avec son fichier `SHA256SUMS.txt`.
 
 ## Multi-Claude v3.0.0 — L'îlot
 
