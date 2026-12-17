@@ -186,6 +186,8 @@ namespace MultiClaude
             settings.Add(Line());
             settings.Add(Toggle("Réserver sa place en haut de l'écran", shell.Bar.Reserved, on => shell.Bar.Place(on)));
             settings.Add(Toggle("Lancer au démarrage de Windows", Settings.AtStartup, on => Settings.AtStartup = on));
+            settings.Add(Toggle("Afficher le nombre de sessions", Settings.Sessions, on => { Settings.Sessions = on; shell.Redraw(); }));
+            settings.Add(Toggle("Masquer l'îlot en plein écran", Settings.HideFullscreen, on => { Settings.HideFullscreen = on; shell.Bar.WatchFullscreen(); }));
             // Les couleurs changent tout l'îlot : il est redessiné, et le menu rouvert au même endroit.
             items.Add(Group("Style", Choices(Look.All.Select(l => l.Label).ToList(), Array.IndexOf(Look.All, Look.Now),
                 rank => Later(() => shell.Restyle(Look.All[rank].Key, "Style")))));

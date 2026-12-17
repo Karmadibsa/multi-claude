@@ -436,6 +436,9 @@ namespace MultiClaude
         public static int Motion { get { return Read("Motion", 2); } set { Write("Motion", value); } }  // rang dans Motion.Levels
         public static int Speed { get { return Read("Speed", 1); } set { Write("Speed", value); } }
 
+        public static bool Sessions { get { return Read("Sessions", 1) != 0; } set { Write("Sessions", value ? 1 : 0); } }
+        public static bool HideFullscreen { get { return Read("HideFullscreen", 1) != 0; } set { Write("HideFullscreen", value ? 1 : 0); } }
+
         // Milieu de l'îlot, en part de la largeur d'écran.
         static double center = -1;
         public static double Center { get { return center >= 0 ? center : center = Read("Center", 500) / 1000.0; } set { center = value; } }
