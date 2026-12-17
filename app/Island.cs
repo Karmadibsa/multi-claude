@@ -387,6 +387,82 @@ namespace MultiClaude
         }
     }
 
+    // Les sessions du compte : un triangle et leur nombre en cours, deux traits pour celles qui attendent.
+    // La forme suffit à les distinguer, la couleur ne fait qu'insister. Rien à compter : rien à l'écran.
+    class Tally : StackPanel
+    {
+        const string Play = "M0,0 L7,4 L0,8 Z", Pause = "M0,0 H2.4 V8 H0 Z M4.6,0 H7 V8 H4.6 Z";
+        readonly ScaleTransform pop = new ScaleTransform(1, 1);
+        string shown;
+
+        public Tally(Orientation orientation)
+        {
+            Orientation = orientation;
+            VerticalAlignment = VerticalAlignment.Center;
+            Background = Brushes.Transparent;  // l'infobulle répond aussi entre les chiffres
+            RenderTransformOrigin = new Point(0.5, 0.5);
+            RenderTransform = pop;
+            Visibility = Visibility.Collapsed;
+            ToolTipService.SetInitialShowDelay(this, 400);
+            ToolTipService.SetPlacement(this, System.Windows.Controls.Primitives.PlacementMode.Bottom);
+            ToolTipService.SetVerticalOffset(this, 8);
+        }
+
+        // « 3 en cours, 1 en attente, 2 inactives » ; vide quand rien n'est observable.
+        public static string Words(Dictionary<string, object> account)
+        {
+            if (!Ui.Flag(account, "running")) return "";
+            int busy = Ui.Int(account, "busy"), waiting = Ui.Int(account, "waiting"), idle = Ui.Int(account, "idle");
+            var parts = new List<string>();
+            if (busy > 0) parts.Add(busy + " en cours");
+            // Codex ne montre que ses tâches en cours : ni attente, ni nombre de sessions inactives.
+            if (Ui.Str(account, "app") != "codex")
+            {
+                if (waiting > 0) parts.Add(waiting + " en attente");
+                if (idle > 0) parts.Add(idle + (idle > 1 ? " inactives" : " inactive"));
+            }
+            return string.Join(", ", parts.ToArray());
+        }
+
+        public void Show(Dictionary<string, object> account)
+        {
+            bool on = Settings.Sessions && Ui.Flag(account, "running");
+            int busy = on ? Ui.Int(account, "busy") : 0, waiting = on ? Ui.Int(account, "waiting") : 0;
+            var words = Words(account);
+            ToolTip = words == "" ? null : words;
+            var next = busy + "/" + waiting;
+            if (next == shown) return;
+            bool changed = shown != null;
+            shown = next;
+            Children.Clear();
+            if (busy > 0) Add(Play, busy, "Ink");
+            if (waiting > 0) Add(Pause, waiting, "Low");
+            Visibility = Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (!changed || Motion.Reduced || Children.Count == 0) return;
+            foreach (var axis in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+            {
+                pop.BeginAnimation(axis, null);
+                pop.SetValue(axis, 0.6);
+                Motion.Run(pop, axis, 1, Motion.Long, Motion.Bounce);
+            }
+        }
+
+        void Add(string shape, int count, string brush)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+            line.Margin = new Thickness(Orientation == Orientation.Horizontal ? 6 : 0, 0, 0, 0);
+            line.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(shape), Fill = Ui.Brush(brush), Width = 7, Height = 8, VerticalAlignment = VerticalAlignment.Center });
+            var number = Ui.Text(count.ToString(), 10.5, brush, true);
+            number.TextTrimming = TextTrimming.None;
+            number.Margin = new Thickness(2, 0, 0, 0);
+            number.LineHeight = 12;
+            number.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            line.Children.Add(number);
+            Depth.Halo(line);
+            Children.Add(line);
+        }
+    }
+
     // Au repos : l'icône et les mini-barres, avec une initiale quand il faut distinguer deux comptes ou deux quotas.
     class Brief : StackPanel
     {
@@ -397,6 +473,7 @@ namespace MultiClaude
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, -3, 0),
         };
         readonly StackPanel quotas = new StackPanel { Orientation = Orientation.Horizontal };
+        readonly Tally tally = new Tally(Orientation.Vertical) { Margin = new Thickness(4, 0, 0, 0) };
         string title = "";
         bool several;
 
@@ -411,6 +488,7 @@ namespace MultiClaude
             corner.Children.Add(flag);
             Children.Add(corner);
             Children.Add(quotas);
+            Children.Add(tally);
         }
 
         public void Show(Dictionary<string, object> account, List<IGrouping<string, Dictionary<string, object>>> families)
@@ -420,6 +498,7 @@ namespace MultiClaude
             icon.Source = Icons.Get(Ui.Str(account, "icon"));
             icon.Opacity = quotas.Opacity = Ui.Str(account, "stale") != "" || !running ? 0.5 : 1;
             flag.Visibility = running && Ui.Int(account, "waiting") > 0 ? Visibility.Visible : Visibility.Collapsed;
+            tally.Show(account);
             title = Ui.Str(account, "short");
             int count = Math.Max(1, families.Count);
             while (quotas.Children.Count > 2 * count) quotas.Children.RemoveAt(quotas.Children.Count - 1);
@@ -462,6 +541,8 @@ namespace MultiClaude
     {
         const double Tall = 50;
         public readonly Ring Ring = new Ring();
+        readonly Tally tally = new Tally(Orientation.Horizontal);
+        readonly StackPanel heading = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
         readonly Grid table = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(5, 0, 0, 1) };
 
         public Cell()
@@ -498,6 +579,8 @@ namespace MultiClaude
 
             table.Children.Clear();
             table.ColumnDefinitions.Clear();
+            heading.Children.Clear();
+            tally.Show(account);
             bool alone = families.Count < 2;
             if (alone)
             {
@@ -505,8 +588,15 @@ namespace MultiClaude
                 var title = Put(Ui.Str(account, "short") + (waiting ? ", à toi" : ""), 0, 0, 12.5, waiting ? "Low" : "Ink", true, 0);
                 title.MaxWidth = 130;
                 title.TextTrimming = TextTrimming.CharacterEllipsis;
-                title.HorizontalAlignment = HorizontalAlignment.Left;
-                Grid.SetColumnSpan(title, 3);
+                table.Children.Remove(title);
+                heading.Children.Add(title);
+                heading.Children.Add(tally);
+                // Une dernière colonne élastique absorbe un titre long : libellés, pourcentages et délais restent serrés.
+                table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                Grid.SetColumnSpan(heading, 4);
+                table.Children.Add(heading);
             }
             if (families.Count == 0)
             {
@@ -645,7 +735,7 @@ namespace MultiClaude
             Cell.Show(account, limits);
             Brief.Show(account, limits.GroupBy(l => Ui.Str(l, "group")).ToList());
 
-            var doing = Ui.Doing(account);
+            var doing = Settings.Sessions && Tally.Words(account) != "" ? Tally.Words(account) : Ui.Doing(account);
             var stale = Ui.Str(account, "stale");
             var tip = new StringBuilder(Ui.Str(account, "label") + (app == "antigravity" ? "" : app == "codex" ? " (Codex)" : " (Claude)"));
             tip.Append(Running ? ", ouvert" : ", fermé");
@@ -661,6 +751,70 @@ namespace MultiClaude
             ToolTip = tip.ToString();
             description = tip.ToString().Replace("\n", ". ");
             Describe();
+        }
+    }
+
+    // Une fenêtre couvre-t-elle tout l'écran principal (jeu, vidéo, diaporama) ? Lecture seule : rien n'est
+    // activé ni déplacé. Une fenêtre seulement agrandie garde sa barre de titre et ne compte pas.
+    static class FullScreen
+    {
+        const int Style = -16, Caption = 0x00C00000, Cloaked = 14;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MONITORINFO { public int cbSize; public Native.RECT rcMonitor, rcWork; public int dwFlags; }
+
+        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hWnd, int flags);
+        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hWnd);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int index);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hWnd, StringBuilder name, int size);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hWnd, int attribute, out int value, int size);
+
+        // Bureau, barre des tâches, Alt+Tab, menu Démarrer : des surfaces de Windows, parfois aussi grandes que l'écran.
+        static readonly string[] shell = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow",
+                                           "MultitaskingViewFrame", "ForegroundStaging", "Windows.UI.Core.CoreWindow" };
+
+        static bool Shell(IntPtr window)
+        {
+            var name = new StringBuilder(128);
+            GetClassName(window, name, name.Capacity);
+            return Array.IndexOf(shell, name.ToString()) >= 0;
+        }
+
+        static bool Primary(IntPtr window, out Native.RECT screen)
+        {
+            var info = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
+            bool read = GetMonitorInfo(MonitorFromWindow(window, 2), ref info);
+            screen = info.rcMonitor;
+            return read && (info.dwFlags & 1) != 0;
+        }
+
+        public static bool Covers(IntPtr window)
+        {
+            int hidden;
+            Native.RECT rect, screen;
+            if (window == IntPtr.Zero || !IsWindowVisible(window) || IsIconic(window) || Shell(window)) return false;
+            if (DwmGetWindowAttribute(window, Cloaked, out hidden, 4) == 0 && hidden != 0) return false;  // autre bureau virtuel
+            if (!Primary(window, out screen) || !Native.GetWindowRect(window, out rect)) return false;
+            if (rect.Left > screen.Left || rect.Top > screen.Top || rect.Right < screen.Right || rect.Bottom < screen.Bottom) return false;
+            // Barre des tâches masquée : une fenêtre agrandie couvre aussi l'écran.
+            return !(IsZoomed(window) && (GetWindowLong(window, Style) & Caption) == Caption);
+        }
+
+        // held : la fenêtre plein écran déjà repérée. Elle le reste tant qu'on travaille sur un autre écran
+        // ou qu'une surface de Windows passe devant.
+        public static bool Watch(ref IntPtr held, int self)
+        {
+            var window = Native.GetForegroundWindow();
+            int pid;
+            Native.GetWindowThreadProcessId(window, out pid);
+            if (pid != self && Covers(window)) { held = window; return true; }
+            Native.RECT screen;
+            if (pid != self && Covers(held) && (window == IntPtr.Zero || Shell(window) || !Primary(window, out screen))) return true;
+            held = IntPtr.Zero;
+            return false;
         }
     }
 
@@ -680,7 +834,7 @@ namespace MultiClaude
         readonly Dictionary<int, string> owners = new Dictionary<int, string>();
         static readonly int Self = Process.GetCurrentProcess().Id;
         Backdrop backdrop;
-        IntPtr hwnd;
+        IntPtr hwnd, covering;
         int callback, foreground, asked, edge;
         bool registered, fullscreen, ready, unfolded, held;
         double widest;
@@ -778,8 +932,8 @@ namespace MultiClaude
             Activated += (s, e) => { if (ready && Native.PointerOnTaskbar()) Summon(); };
             ContextMenu = new ContextMenu();
             ContextMenuOpening += (s, e) => { e.Handled = true; shell.Menus.General(strip); };
-            var slow = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => WatchFullscreen(), Dispatcher);
-            var quick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (s, e) => WatchForeground(), Dispatcher);
+            var slow = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => { if (!fullscreen && !dragging) Settle(Reserved ? edge : Native.WorkArea().Top); }, Dispatcher);
+            var quick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (s, e) => { WatchFullscreen(); WatchForeground(); }, Dispatcher);
             Closed += (s, e) =>
             {
                 slow.Stop();
@@ -1006,19 +1160,18 @@ namespace MultiClaude
             return IntPtr.Zero;
         }
 
-        // Une vidéo ou un jeu plein écran passe devant l'îlot.
-        void WatchFullscreen()
+        // Une vidéo, un jeu ou un diaporama en plein écran : l'îlot s'efface, sans prendre le focus.
+        public void WatchFullscreen()
         {
             int state;
-            bool on = Native.SHQueryUserNotificationState(out state) == 0 && (state == 2 || state == 3 || state == 4);
-            if (on != fullscreen)
-            {
-                fullscreen = on;
-                Opacity = on ? 0 : 1;
-                IsHitTestVisible = !on;
-                if (backdrop != null) backdrop.Paused = on;
-            }
-            if (!on && !dragging) Settle(Reserved ? edge : Native.WorkArea().Top);
+            bool presenting = Native.SHQueryUserNotificationState(out state) == 0 && state == 4;  // mode présentation de Windows
+            bool covered = FullScreen.Watch(ref covering, Self);
+            bool on = (covered || presenting) && Settings.HideFullscreen;
+            if (on == fullscreen) return;
+            fullscreen = on;
+            Motion.Run(this, OpacityProperty, on ? 0 : 1, Motion.Base);
+            IsHitTestVisible = !on;
+            if (backdrop != null) backdrop.Paused = on;
         }
 
         // Le compte dont la fenêtre a le focus est mis en avant.
