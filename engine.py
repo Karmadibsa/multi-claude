@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import errno
+import hashlib
 import json
 import msvcrt
 import os
@@ -19,6 +20,8 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
+import zlib
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -104,11 +107,27 @@ RUNTIME_DIR = PROJECT_DIR / "data"
 LAUNCHER = PROJECT_DIR / "launcher.pyw"
 LAUNCHER_EXE = PROJECT_DIR / "launcher.exe"
 STATE_FILE = RUNTIME_DIR / "state.json"
-MANAGER_VERSION = "2.1.0"
-_GITHUB_REPO = "Zoltak-Dev/ai-multi-instance"
+# The folder holding the program itself. Updates only ever touch this one: PROJECT_DIR
+# may point at another installation whose profiles are being reused.
+CODE_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+# Multi-Claude version. A release is tagged v<MANAGER_VERSION> and CI checks that both match.
+MANAGER_VERSION = "3.0.0"
+_GITHUB_REPO = "Karmadibsa/multi-claude"
 _GITHUB_URL = f"https://github.com/{_GITHUB_REPO}"
-_SOURCE_ARCHIVE_REVISION = "$Format:%H$"
-_SOURCE_UPDATE_FILES = {"main.py", "engine.py", "usage.py", "launcher.pyw", "afk.py"}
+# Development only: the project Multi-Claude comes from, and the last version merged from it.
+# Never queried or offered to users, so upstream files cannot replace the fork's files.
+UPSTREAM_REPO = "Zoltak-Dev/ai-multi-instance"
+UPSTREAM_VERSION = "2.1.0"
+# What makes a Git checkout outdated. "app" is compared as a whole folder.
+_SOURCE_UPDATE_FILES = {"main.py", "engine.py", "usage.py", "launcher.pyw", "afk.py",
+                        "backend.py", "activity.py", "build.bat", "app"}
+# Release ZIP updates.
+_ZIP_ROOT = "Multi-Claude/"
+_ZIP_REQUIRED = ("MultiClaude.exe", "backend.py", "activity.py", "engine.py", "usage.py", "main.py",
+                 "afk.py", "launcher.pyw")
+_USER_DIRS = ("ClaudeProfiles", "CodexProfiles", "data")
+_BACKUP_DIRNAME = "previous-version"
+_MAX_UPDATE_BYTES = 200 * 1024 * 1024
 
 
 # --- Consolidated state (state.json) -------------------------------------- #
@@ -341,7 +360,7 @@ def save_client_version(app: App, version: str) -> None:
 def _github_data(endpoint: str) -> dict | list | None:
     request = urllib.request.Request(
         f"https://api.github.com/repos/{_GITHUB_REPO}/{endpoint}",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": f"ai-multi-instance/{MANAGER_VERSION}"},
+        headers={"Accept": "application/vnd.github+json", "User-Agent": f"multi-claude/{MANAGER_VERSION}"},
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
@@ -350,28 +369,34 @@ def _github_data(endpoint: str) -> dict | list | None:
         return None
 
 
-def _windows_release_update() -> tuple[str, str] | None:
+def _newest_release() -> tuple[str, dict] | None:
+    """Newest stable Multi-Claude release above this version that ships its ZIP."""
     releases = _github_data("releases?per_page=30")
     if not isinstance(releases, list):
         return None
     newest = tuple(map(int, MANAGER_VERSION.split(".")))
-    newest_tag = None
+    found = None
     for release in releases:
         if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
             continue
         tag = release.get("tag_name")
-        if not isinstance(tag, str) or not re.fullmatch(r"v?[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}", tag):
+        if not isinstance(tag, str) or not re.fullmatch(r"v[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}", tag):
             continue
-        version = tuple(map(int, tag.lstrip("v").split(".")))
+        version = tuple(map(int, tag[1:].split(".")))
         assets = release.get("assets")
-        zip_name = f"ai-multi-instance-v{tag.lstrip('v')}-windows.zip"
-        if version > newest and isinstance(assets, list) and any(
-            isinstance(asset, dict) and asset.get("name") == zip_name for asset in assets
-        ):
-            newest, newest_tag = version, tag
-    if newest_tag is None:
+        if version <= newest or not isinstance(assets, list):
+            continue
+        for asset in assets:
+            if isinstance(asset, dict) and asset.get("name") == f"Multi-Claude-{tag}.zip":
+                newest, found = version, (tag, asset)
+    return found
+
+
+def _release_update() -> tuple[str, str] | None:
+    release = _newest_release()
+    if release is None:
         return None
-    return f"Version {newest_tag}", f"{_GITHUB_URL}/releases/tag/{newest_tag}"
+    return f"Version {release[0]}", f"{_GITHUB_URL}/releases/tag/{release[0]}"
 
 
 def _source_file_hashes(revision: str) -> dict[str, str] | None:
@@ -391,7 +416,7 @@ def _source_file_hashes(revision: str) -> dict[str, str] | None:
         if path not in _SOURCE_UPDATE_FILES:
             continue
         sha = entry.get("sha")
-        if entry.get("type") != "blob" or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        if entry.get("type") != ("tree" if path == "app" else "blob") or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
             return None
         files[path] = sha
     return files
@@ -400,26 +425,24 @@ def _source_file_hashes(revision: str) -> dict[str, str] | None:
 def _git(*args: str, timeout: int = 3) -> str:
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="Never")
     return subprocess.run(
-        ["git", *args], cwd=PROJECT_DIR, check=True, stdin=subprocess.DEVNULL,
+        ["git", *args], cwd=CODE_DIR, check=True, stdin=subprocess.DEVNULL,
         capture_output=True, encoding="utf-8", errors="replace", timeout=timeout,
         creationflags=NO_WINDOW, env=env,
     ).stdout.strip()
 
 
+def _is_checkout() -> bool:
+    """A Git checkout is a development copy; anything else is an installed release."""
+    return not getattr(sys, "frozen", False) and (CODE_DIR / ".git").exists()
+
+
 def _source_update() -> tuple[str, str] | None:
-    head = _SOURCE_ARCHIVE_REVISION
-    if (PROJECT_DIR / ".git").exists():
-        try:
-            head = _git("rev-parse", "--verify", "HEAD")
-        except FileNotFoundError:
-            pass
-        except (OSError, subprocess.SubprocessError):
-            return None
-        else:
-            if not re.fullmatch(r"[0-9a-f]{40}", head):
-                return None
+    try:
+        head = _git("rev-parse", "--verify", "HEAD")
+    except (OSError, subprocess.SubprocessError):
+        return None
     if not re.fullmatch(r"[0-9a-f]{40}", head):
-        head = f"v{MANAGER_VERSION}"
+        return None
     comparison = _github_data(f"compare/main...{head}?per_page=1")
     if not isinstance(comparison, dict) or comparison.get("status") not in ("behind", "diverged"):
         return None
@@ -433,25 +456,31 @@ def _source_update() -> tuple[str, str] | None:
     installed_files = _source_file_hashes(head)
     if installed_files is None or installed_files == upstream_files:
         return None
-    label = f"Source commit {upstream[:7]}"
-    if head.startswith("v"):
-        label += f" (after {head})"
-    return label, f"{_GITHUB_URL}/compare/{head}...main"
+    return f"Source commit {upstream[:7]}", f"{_GITHUB_URL}/compare/{head}...main"
 
 
 def check_update() -> tuple[str, str] | None:
-    return _windows_release_update() if getattr(sys, "frozen", False) else _source_update()
+    return _source_update() if _is_checkout() else _release_update()
 
 
 def update_download_url(release_url: str) -> str:
-    if getattr(sys, "frozen", False):
-        return release_url.replace("/releases/tag/", "/releases/expanded_assets/", 1)
-    return _GITHUB_URL
+    if _is_checkout():
+        return _GITHUB_URL
+    return release_url.replace("/releases/tag/", "/releases/expanded_assets/", 1)
 
 
 def can_auto_update() -> bool:
-    return (not getattr(sys, "frozen", False) and (PROJECT_DIR / ".git").exists()
-            and shutil.which("git") is not None)
+    if _is_checkout():
+        return shutil.which("git") is not None
+    return not getattr(sys, "frozen", False) and (CODE_DIR / "MultiClaude.exe").is_file()
+
+
+def apply_update() -> None:
+    """Install the update the user accepted, according to how this copy was installed."""
+    if _is_checkout():
+        apply_source_update()
+    else:
+        apply_release_update()
 
 
 def _require_clean_main() -> None:
@@ -463,12 +492,12 @@ def _require_clean_main() -> None:
 
 def apply_source_update() -> None:
     """Fast-forward the manager's Git checkout after the user chooses Update."""
-    if not can_auto_update():
+    if not _is_checkout() or not can_auto_update():
         raise RuntimeError("Automatic updates require a Git checkout and Git.")
     official_remotes = (_GITHUB_URL, f"git@github.com:{_GITHUB_REPO}",
                         f"ssh://git@github.com/{_GITHUB_REPO}")
     try:
-        if Path(_git("rev-parse", "--show-toplevel")).resolve() != PROJECT_DIR.resolve():
+        if Path(_git("rev-parse", "--show-toplevel")).resolve() != CODE_DIR.resolve():
             raise RuntimeError("Git's working directory does not match this installation.")
         origin = _git("remote", "get-url", "origin").lower().rstrip("/").removesuffix(".git")
         if origin not in {url.lower() for url in official_remotes}:
@@ -488,6 +517,127 @@ def apply_source_update() -> None:
         raise RuntimeError("The Git update timed out. Try again.") from exc
     except (OSError, subprocess.SubprocessError) as exc:
         raise RuntimeError("Git could not finish the update. Check the repository and try again.") from exc
+
+
+def _download(url: str, expected_sha256: str, target: Path) -> None:
+    digest, size = hashlib.sha256(), 0
+    request = urllib.request.Request(url, headers={"User-Agent": f"multi-claude/{MANAGER_VERSION}"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response, target.open("wb") as output:
+            while chunk := response.read(1 << 16):
+                size += len(chunk)
+                if size > _MAX_UPDATE_BYTES:
+                    raise RuntimeError("The download is larger than expected. Nothing was changed.")
+                digest.update(chunk)
+                output.write(chunk)
+    except (HTTPException, OSError, ValueError) as exc:
+        raise RuntimeError("The download failed. Nothing was changed.") from exc
+    if digest.hexdigest() != expected_sha256:
+        raise RuntimeError("The download does not match its SHA-256. Nothing was changed.")
+
+
+def _unpack_release(archive_path: Path, staging: Path, version: str) -> list[str]:
+    """Check the whole ZIP, then extract it aside. Returns the paths relative to the program folder."""
+    refused = "The release archive is invalid or incomplete. Nothing was changed."
+    protected = {name.casefold() for name in (*_USER_DIRS, _BACKUP_DIRNAME, _BACKUP_DIRNAME + ".new")}
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            members = [info for info in archive.infolist() if not info.is_dir()]
+            if sum(info.file_size for info in members) > _MAX_UPDATE_BYTES:
+                raise RuntimeError(refused)
+            names, seen = [], set()
+            for info in members:
+                name = info.filename.removeprefix(_ZIP_ROOT)
+                parts = name.split("/")
+                # Windows drops trailing dots and spaces and accepts short names (CLAUDE~1).
+                if (name == info.filename or name.casefold() in seen
+                        or parts[0].casefold() in protected or "~" in parts[0]
+                        or any(not part or part != part.rstrip(". ") or set(part) & set('\\:*?"<>|')
+                               for part in parts)):
+                    raise RuntimeError(refused)
+                seen.add(name.casefold())
+                names.append(name)
+                path = staging / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(archive.read(info))
+        if any(name not in names for name in _ZIP_REQUIRED):
+            raise RuntimeError(refused)
+        source = (staging / "engine.py").read_text(encoding="utf-8")
+    except (OSError, ValueError, zipfile.BadZipFile, zlib.error, NotImplementedError) as exc:
+        raise RuntimeError(refused) from exc
+    if not re.search(rf'^MANAGER_VERSION = "{re.escape(version)}"', source, re.M):
+        raise RuntimeError(refused)
+    return names
+
+
+def _replace_files(staging: Path, names: list[str]) -> None:
+    """Swap the program files, keeping the old ones. Any failure puts everything back.
+
+    Files are moved rather than overwritten: Windows allows renaming a running program.
+    """
+    backup = CODE_DIR / (_BACKUP_DIRNAME + ".new")
+    if backup.exists():
+        raise RuntimeError(f"An earlier update stopped midway. Restore or delete {backup}, then retry.")
+    done: list[tuple[Path, Path | None]] = []
+    try:
+        for name in names:
+            target, saved = CODE_DIR / name, None
+            if target.is_dir():
+                raise IsADirectoryError(str(target))
+            if target.exists():
+                saved = backup / name
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(target, saved)
+            done.append((target, saved))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(staging / name, target)
+    except BaseException as exc:
+        stuck = False
+        for target, saved in reversed(done):
+            try:
+                if saved is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    os.replace(saved, target)
+            except OSError:
+                stuck = True
+        if stuck:
+            raise RuntimeError(f"The update failed. Copy the files from {backup} back by hand.") from exc
+        shutil.rmtree(backup, ignore_errors=True)
+        if isinstance(exc, OSError):
+            raise RuntimeError("A file could not be replaced. Nothing was changed.") from exc
+        raise
+    previous = CODE_DIR / _BACKUP_DIRNAME
+    try:
+        if previous.exists():
+            shutil.rmtree(previous)
+        os.replace(backup, previous)
+    except OSError:
+        pass  # the new version is in place; the old files stay in the ".new" folder
+
+
+def apply_release_update() -> None:
+    """Replace an installed release with the newest one. Profiles and data/ are never touched."""
+    if _is_checkout() or not can_auto_update():
+        raise RuntimeError("Download the new version from GitHub to update this copy.")
+    release = _newest_release()
+    if release is None:
+        raise RuntimeError("Could not reach the new version on GitHub. Nothing was changed.")
+    tag, asset = release
+    url, digest = asset.get("browser_download_url"), asset.get("digest")
+    if (not isinstance(url, str) or not url.startswith(f"{_GITHUB_URL}/releases/download/{tag}/")
+            or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+        raise RuntimeError("This release cannot be verified. Download it from GitHub instead.")
+    temp = None
+    try:
+        temp = Path(tempfile.mkdtemp(prefix=".update-", dir=CODE_DIR))
+        _download(url, digest.removeprefix("sha256:"), temp / "release.zip")
+        _replace_files(temp / "files", _unpack_release(temp / "release.zip", temp / "files", tag[1:]))
+    except OSError as exc:
+        raise RuntimeError("Could not write in the program folder. Nothing was changed.") from exc
+    finally:
+        if temp is not None:
+            shutil.rmtree(temp, ignore_errors=True)
 
 
 # --- Profiles ------------------------------------------------------------- #

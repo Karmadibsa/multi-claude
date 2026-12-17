@@ -32,7 +32,9 @@ Il faut Windows 10 ou 11 (64 bits) et au moins une des applications Claude, Code
 
 L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**, puis **Exécuter quand même**. Tu peux aussi le compiler toi-même, voir [Développement](#développement).
 
-Pour mettre à jour, quitte Multi-Claude puis décompresse la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes.
+Pour mettre à jour depuis une version plus récente que la 3.0.0, lance `python\python.exe main.py` depuis le dossier de Multi-Claude : quand une version est disponible, la touche **Y** la télécharge, vérifie son empreinte et l'installe. Quitte puis relance ensuite Multi-Claude. Tu peux aussi quitter Multi-Claude et décompresser la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes.
+
+Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING.md#revenir-en-arrière).
 
 ## Utilisation
 
@@ -83,7 +85,7 @@ Il n'y a ni serveur Multi-Claude, ni statistiques d'utilisation.
 - **Antigravity :** le quota est demandé à l'application elle-même, sur ton PC, avec le jeton local qu'elle dépose dans ton dossier utilisateur.
 - **État « travaille » :** seuls les états des sessions sont relevés, pas le contenu des conversations.
 - **Style verre :** la bande d'écran derrière l'îlot est lue pour être floutée. L'image reste en mémoire.
-- **Mises à jour :** le gestionnaire en console consulte GitHub au démarrage.
+- **Mises à jour :** le gestionnaire en console consulte GitHub au démarrage, pour les versions de Multi-Claude.
 
 Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes connexions. Ne les partage jamais. Git les ignore.
 
@@ -112,7 +114,7 @@ python -m unittest discover
 
 Le ZIP embarque le Python « embeddable » officiel, téléchargé depuis python.org, gardé dans `build/` et vérifié par son empreinte SHA-256. Avec `--sans-python`, le ZIP ne le contient pas.
 
-Ces tests couvrent le gestionnaire d'origine, le contenu du ZIP et la recherche de Python, pas l'îlot.
+Ces tests couvrent le gestionnaire, les mises à jour, le contenu du ZIP et la recherche de Python, pas l'îlot. La publication d'une version et le retour arrière sont décrits dans [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licence
 

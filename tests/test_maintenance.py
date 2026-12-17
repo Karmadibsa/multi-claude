@@ -2446,66 +2446,25 @@ assert started.wait(3)
             self.assertEqual(engine.take_launch_milestone(), 303)
             self.assertIsNone(engine.take_launch_milestone())
 
-    def test_exe_update_chooses_newest_stable_windows_download(self) -> None:
-        releases = [
-            {"tag_name": "v3.0.0", "assets": []},
-            {"tag_name": "v2.0.9", "assets": [{"name": "ai-multi-instance-v2.0.9-windows.zip"}]},
-            {"tag_name": "v4.0.0", "prerelease": True,
-             "assets": [{"name": "ai-multi-instance-v4.0.0-windows.zip"}]},
-            {"tag_name": "v2.0.10", "assets": [{"name": "ai-multi-instance-v2.0.10-windows.zip"}]},
-        ]
-        with (mock.patch.object(engine.sys, "frozen", True, create=True),
-              mock.patch.object(engine, "MANAGER_VERSION", "2.0.1"),
-              mock.patch.object(engine, "_github_data", return_value=releases) as github):
-            self.assertEqual(engine.check_update(), (
-                "Version v2.0.10", "https://github.com/Zoltak-Dev/ai-multi-instance/releases/tag/v2.0.10",
-            ))
-            github.assert_called_once_with("releases?per_page=30")
-
-    def test_source_update_compares_local_commit_with_upstream_main(self) -> None:
+    def test_source_update_compares_local_commit_with_the_fork_main(self) -> None:
         head, upstream = "a" * 40, "b" * 40
         comparison = {"status": "behind", "base_commit": {"sha": upstream},
                       "files": [{"filename": "README.md"}]}
         newest = _github_tree({"main.py": "c" * 40})
         installed = _github_tree({"main.py": "d" * 40})
         with (mock.patch.object(engine.sys, "frozen", False, create=True),
-              mock.patch.object(engine, "PROJECT_DIR", self.root),
+              mock.patch.object(engine, "CODE_DIR", self.root),
               mock.patch.object(engine.subprocess, "run", return_value=mock.Mock(stdout=head + "\n")) as git,
               mock.patch.object(engine, "_github_data", side_effect=[comparison, newest, installed, {"status": "ahead"}]) as github):
             (self.root / ".git").mkdir()
             self.assertEqual(engine.check_update(), (
-                "Source commit bbbbbbb", f"https://github.com/Zoltak-Dev/ai-multi-instance/compare/{head}...main",
+                "Source commit bbbbbbb", f"https://github.com/Karmadibsa/multi-claude/compare/{head}...main",
             ))
             self.assertEqual(github.call_args_list, [mock.call(f"compare/main...{head}?per_page=1"),
                                                     mock.call(f"git/trees/{upstream}"),
                                                     mock.call(f"git/trees/{head}")])
             git.assert_called_once()
             self.assertIsNone(engine.check_update())
-
-    def test_zip_update_compares_embedded_revision_or_release_tag(self) -> None:
-        archived, upstream = "a" * 40, "b" * 40
-        comparison = {"status": "behind", "base_commit": {"sha": upstream}}
-        newest = _github_tree({"launcher.pyw": "c" * 40})
-        installed = _github_tree({"launcher.pyw": "d" * 40})
-        with (mock.patch.object(engine.sys, "frozen", False, create=True),
-              mock.patch.object(engine, "PROJECT_DIR", self.root),
-              mock.patch.object(engine, "MANAGER_VERSION", "2.0.1"),
-              mock.patch.object(engine.subprocess, "run") as git,
-              mock.patch.object(engine, "_github_data", side_effect=[comparison, newest, installed] * 2) as github):
-            with mock.patch.object(engine, "_SOURCE_ARCHIVE_REVISION", archived):
-                self.assertEqual(engine.check_update(), (
-                    "Source commit bbbbbbb", f"https://github.com/Zoltak-Dev/ai-multi-instance/compare/{archived}...main",
-                ))
-                github.assert_any_call(f"compare/main...{archived}?per_page=1")
-                github.assert_called_with(f"git/trees/{archived}")
-            with mock.patch.object(engine, "_SOURCE_ARCHIVE_REVISION", "$Format:%H$"):
-                self.assertEqual(engine.check_update(), (
-                    "Source commit bbbbbbb (after v2.0.1)",
-                    "https://github.com/Zoltak-Dev/ai-multi-instance/compare/v2.0.1...main",
-                ))
-                github.assert_any_call("compare/main...v2.0.1?per_page=1")
-                github.assert_called_with("git/trees/v2.0.1")
-            git.assert_not_called()
 
     def test_source_update_ignores_changes_outside_the_program(self) -> None:
         upstream = "b" * 40
@@ -2515,16 +2474,24 @@ assert started.wait(3)
         for status in ("behind", "diverged"):
             comparison = {"status": status, "base_commit": {"sha": upstream}}
             with (self.subTest(status=status),
-                  mock.patch.object(engine, "PROJECT_DIR", self.root),
-                  mock.patch.object(engine, "_SOURCE_ARCHIVE_REVISION", "a" * 40),
+                  mock.patch.object(engine, "_git", return_value="a" * 40),
                   mock.patch.object(engine, "_github_data", side_effect=[comparison, newest, installed])):
                 self.assertIsNone(engine._source_update())
+
+    def test_source_update_sees_changes_to_the_island_alone(self) -> None:
+        comparison = {"status": "behind", "base_commit": {"sha": "b" * 40}}
+        for path in ("app", "backend.py", "activity.py"):
+            kind = "tree" if path == "app" else "blob"
+            trees = [{"tree": [{"path": path, "type": kind, "sha": sha * 40}]} for sha in "cd"]
+            with (self.subTest(path=path),
+                  mock.patch.object(engine, "_git", return_value="a" * 40),
+                  mock.patch.object(engine, "_github_data", side_effect=[comparison, *trees])):
+                self.assertIsNotNone(engine._source_update())
 
     def test_source_update_ignores_incomplete_file_lists(self) -> None:
         comparison = {"status": "diverged", "base_commit": {"sha": "b" * 40}}
         newest = _github_tree({"usage.py": "c" * 40})
-        with (mock.patch.object(engine, "PROJECT_DIR", self.root),
-              mock.patch.object(engine, "_SOURCE_ARCHIVE_REVISION", "$Format:%H$"),
+        with (mock.patch.object(engine, "_git", return_value="a" * 40),
               mock.patch.object(engine, "_github_data", side_effect=[
                   comparison, newest, None,
                   comparison, {"tree": [], "truncated": True},
@@ -2558,10 +2525,10 @@ assert started.wait(3)
 
         def git_with_official_origin(*args, **kwargs):
             if args == ("remote", "get-url", "origin"):
-                return "https://github.com/Zoltak-Dev/ai-multi-instance.git"
+                return "https://github.com/Karmadibsa/multi-claude.git"
             return original_git(*args, **kwargs)
 
-        with (mock.patch.object(engine, "PROJECT_DIR", checkout),
+        with (mock.patch.object(engine, "CODE_DIR", checkout),
               mock.patch.object(engine, "_git", side_effect=git_with_official_origin)):
             local = checkout / file.name
             local.write_text("local change", encoding="utf-8")
@@ -2573,10 +2540,11 @@ assert started.wait(3)
             self.assertEqual(local.read_text(encoding="utf-8"), "updated")
 
     def test_milestone_and_update_notices_show_count_and_release_link(self) -> None:
-        url = "https://github.com/Zoltak-Dev/ai-multi-instance/releases/tag/v2.0.2"
-        downloads = "https://github.com/Zoltak-Dev/ai-multi-instance/releases/expanded_assets/v2.0.2"
+        url = "https://github.com/Karmadibsa/multi-claude/releases/tag/v2.0.2"
+        downloads = "https://github.com/Karmadibsa/multi-claude/releases/expanded_assets/v2.0.2"
         with (mock.patch.object(engine, "take_launch_milestone", return_value=100),
               mock.patch.object(engine.sys, "frozen", True, create=True),
+              mock.patch.object(engine, "can_auto_update", return_value=False),
               mock.patch.object(main, "_notice_delay") as delay,
               mock.patch.object(main, "_draw"), mock.patch.object(main, "_full_clear"),
               mock.patch.object(main, "getkey", side_effect=["ENTER", "y", "n"]),
@@ -2595,7 +2563,7 @@ assert started.wait(3)
         browser.assert_called_once_with(downloads)
 
     def test_source_update_popup_routes_update_and_release_details(self) -> None:
-        repo = "https://github.com/Zoltak-Dev/ai-multi-instance"
+        repo = "https://github.com/Karmadibsa/multi-claude"
         changes = f"{repo}/compare/v2.0.1...main"
         for auto, keys, target, result in (
             (True, ["y", "ENTER"], None, False),
@@ -2604,9 +2572,9 @@ assert started.wait(3)
             (False, ["n"], None, True),
         ):
             with (self.subTest(auto_update=auto, key=keys[0]),
-                  mock.patch.object(engine.sys, "frozen", False, create=True),
+                  mock.patch.object(engine, "_is_checkout", return_value=True),
                   mock.patch.object(engine, "can_auto_update", return_value=auto),
-                  mock.patch.object(engine, "apply_source_update") as apply_update,
+                  mock.patch.object(engine, "apply_update") as apply_update,
                   mock.patch.object(main, "_notice_delay"),
                   mock.patch.object(main, "_draw"),
                   mock.patch.object(main, "getkey", side_effect=keys),
