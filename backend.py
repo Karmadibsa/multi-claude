@@ -223,13 +223,25 @@ class Backend:
 
         threading.Thread(target=both, daemon=True).start()
 
+    @staticmethod
+    def instances() -> dict:
+        """Qui est ouvert. Lu toute la journée : demandé à Windows directement, sans lancer PowerShell."""
+        def direct(*apps: engine.App) -> list[tuple]:
+            by_name = {app.exe_name.lower(): app for app in apps}
+            return [(by_name[name], pid, path, command) for pid, name, path, command in activity.details(set(by_name))]
+
+        try:
+            return engine.all_running_instances(direct)
+        except OSError:
+            return engine.all_running_instances()
+
     def scan(self) -> None:
         self.next_scan = time.monotonic() + SCAN_SECONDS
 
         def work() -> None:
             with self.scan_lock:
                 try:
-                    found = engine.all_running_instances()
+                    found = self.instances()
                     codex_main = engine.main_codex_profile(DATA_HOME / engine.CODEX.profiles_dirname)
                 except (OSError, RuntimeError):
                     return
@@ -281,9 +293,15 @@ class Backend:
         """Toutes les 2 s : qui travaille, et les quotas d'Antigravity quand ils sont dus."""
         codex: dict[Key, activity.CodexTasks] = {}
         reading: threading.Thread | None = None
+        programs = {app.exe_name.lower() for app in engine.APPS.values()}
+        opened: set[int] | None = None
         while True:
             try:
                 now = activity.processes()
+                clients = {pid for pid, (_, name) in now.items() if name in programs}
+                if opened is not None and clients != opened:
+                    self.messages.put(("changed",))  # une fenêtre vient de s'ouvrir ou de se fermer
+                opened = clients
                 work: dict[Key, dict[str, int]] = {
                     ("claude", name): counts for name, counts in activity.claude_sessions(
                         DATA_HOME / engine.CLAUDE.profiles_dirname, now).items()}

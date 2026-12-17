@@ -808,9 +808,9 @@ def _user_data_dir(command: str) -> Path | None:
 InstancePids = tuple[dict[str, list[int]], list[int]]
 
 
-def _running_instances(roots: dict[App, Path]) -> dict[App, InstancePids]:
+def _running_instances(roots: dict[App, Path], processes=None) -> dict[App, InstancePids]:
     instances: dict[App, InstancePids] = {app: ({}, []) for app in roots}
-    for app, pid, exe_path, cmd in _processes(*roots):
+    for app, pid, exe_path, cmd in (processes or _processes)(*roots):
         profiles, main = instances[app]
         data = _user_data_dir(cmd)
         if data is None:
@@ -830,8 +830,9 @@ def running_instances(app: App | None = None) -> InstancePids:
     return _running_instances({app: profiles_root})[app]
 
 
-def all_running_instances() -> dict[App, InstancePids]:
-    return _running_instances({app: PROJECT_DIR / app.profiles_dirname for app in APPS.values()})
+def all_running_instances(processes=None) -> dict[App, InstancePids]:
+    """`processes` may replace the PowerShell query with a cheaper one that returns the same rows."""
+    return _running_instances({app: PROJECT_DIR / app.profiles_dirname for app in APPS.values()}, processes)
 
 
 def running_profiles() -> dict[str, list[int]]:

@@ -154,6 +154,30 @@ namespace MultiClaude
         }
     }
 
+    // Une seule marée pour toutes les vagues. Chacune avec son horloge, trois comptes au travail feraient redessiner
+    // l'îlot trois fois plus souvent ; ensemble, ils tiennent dans la même image.
+    static class Tide
+    {
+        static readonly HashSet<UIElement> carried = new HashSet<UIElement>();
+        static AnimationClock clock;
+
+        public static void Carry(UIElement item, DependencyProperty phase, bool on)
+        {
+            if (on == carried.Contains(item)) return;
+            if (on) carried.Add(item); else carried.Remove(item);
+            if (on && clock == null)
+            {
+                var flow = new DoubleAnimation(0, -2 * Math.PI, TimeSpan.FromMilliseconds(1000)) { RepeatBehavior = RepeatBehavior.Forever };
+                Timeline.SetDesiredFrameRate(flow, 15);  // visible toute la journée : rester économe
+                clock = flow.CreateClock();
+            }
+            item.ApplyAnimationClock(phase, on ? clock : null);
+            if (carried.Count > 0 || clock == null) return;
+            clock.Controller.Remove();  // plus rien à porter : l'horloge s'arrête aussi
+            clock = null;
+        }
+    }
+
     // L'icône de l'application dans un anneau qui se vide avec le quota. L'anneau ondule quand l'IA travaille.
     class Ring : Grid
     {
@@ -232,10 +256,7 @@ namespace MultiClaude
             if (busy == working) return;
             working = busy;
             Motion.Run(arc, Arc.SwellProperty, busy ? Swell * Motion.Wave : 0, Motion.Slow);  // sans animation : ondulé mais immobile
-            if (!busy || Motion.Reduced) { arc.BeginAnimation(Arc.PhaseProperty, null); return; }
-            var flow = new DoubleAnimation(0, -2 * Math.PI, TimeSpan.FromMilliseconds(1100)) { RepeatBehavior = RepeatBehavior.Forever };
-            Timeline.SetDesiredFrameRate(flow, 15);  // visible toute la journée : rester économe
-            arc.BeginAnimation(Arc.PhaseProperty, flow);
+            Tide.Carry(arc, Arc.PhaseProperty, busy && !Motion.Reduced);
         }
     }
 
@@ -353,10 +374,7 @@ namespace MultiClaude
             if (busy == working) return;
             working = busy;
             Motion.Run(this, SwellProperty, busy ? 1.5 * Motion.Wave : 0, Motion.Slow);  // sans animation : ondulé mais immobile
-            if (!busy || Motion.Reduced) { BeginAnimation(PhaseProperty, null); return; }
-            var flow = new DoubleAnimation(0, -2 * Math.PI, TimeSpan.FromMilliseconds(900)) { RepeatBehavior = RepeatBehavior.Forever };
-            Timeline.SetDesiredFrameRate(flow, 15);  // visible toute la journée : rester économe
-            BeginAnimation(PhaseProperty, flow);
+            Tide.Carry(this, PhaseProperty, busy && !Motion.Reduced);
         }
 
         static Pen Round(Brush brush) { return new Pen(brush, 3.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }; }
@@ -1043,6 +1061,7 @@ namespace MultiClaude
             Microsoft.Win32.SystemEvents.SessionSwitch += Lock;
             Closed += (s, e) =>
             {
+                foreach (var chip in byKey.Values) chip.Rest(true);  // ses vagues s'arrêtent avec lui
                 Microsoft.Win32.SystemEvents.SessionSwitch -= Lock;  // événement global : il garderait l'îlot en mémoire
                 slow.Stop();
                 quick.Stop();

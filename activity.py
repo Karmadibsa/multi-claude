@@ -37,6 +37,14 @@ _kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 _kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                  ctypes.POINTER(wintypes.DWORD)]
 _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+_ntdll = ctypes.WinDLL("ntdll")
+_ntdll.NtQueryInformationProcess.restype = ctypes.c_ulong
+_ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.ULONG,
+                                             ctypes.POINTER(wintypes.ULONG)]
+
+
+class _Text(ctypes.Structure):
+    _fields_ = [("size", wintypes.USHORT), ("room", wintypes.USHORT), ("at", ctypes.c_void_p)]
 
 
 def processes() -> dict[int, tuple[int, str]]:
@@ -67,6 +75,36 @@ def image_path(pid: int) -> Path | None:
         return Path(buffer.value) if ok else None
     finally:
         _kernel32.CloseHandle(handle)
+
+
+def command_line(pid: int) -> str | None:
+    """La ligne de commande d'un processus, ou None s'il est fermé ou protégé."""
+    handle = _kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None
+    try:
+        size = wintypes.ULONG(0)
+        _ntdll.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))  # demande seulement la taille
+        if size.value < ctypes.sizeof(_Text):
+            raise OSError("Windows ne donne pas la ligne de commande")  # avant Windows 8.1
+        buffer = ctypes.create_string_buffer(size.value)
+        if _ntdll.NtQueryInformationProcess(handle, 60, buffer, size, ctypes.byref(size)):
+            return None
+        text = _Text.from_buffer(buffer)
+        return ctypes.wstring_at(text.at, text.size // 2) if text.size else ""
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
+def details(names: set[str]) -> list[tuple[int, str, str, str]]:
+    """(pid, nom en minuscules, programme, ligne de commande) des programmes demandés, sans lancer PowerShell."""
+    found = []
+    for pid, (_, name) in processes().items():
+        if name in names:
+            path, command = image_path(pid), command_line(pid)
+            if path is not None and command is not None:
+                found.append((pid, name, str(path), command))
+    return found
 
 
 def _inside(path: Path, folder: Path) -> bool:
