@@ -76,7 +76,7 @@ namespace MultiClaude
             }));
             row.Children.Add(Fast("\uE8E3", "Centrer", "Remettre l'îlot au milieu de l'écran", null, () => shell.Bar.Recenter()));
             bool open = shell.Bar.Unfolded;
-            row.Children.Add(Fast(open ? "\uE73F" : "\uE740", open ? "Réduire" : "Agrandir", open ? "Revenir à la barre compacte" : "Voir les pourcentages et les délais", null, () =>
+            row.Children.Add(Fast(open ? "\uE73F" : "\uE740", open ? "Réduire" : "Agrandir", open ? "Revenir à la barre compacte" : "Voir les délais et tous les comptes (ou double-clic sur l'îlot)", null, () =>
             {
                 shown.IsOpen = false;  // l'îlot change de hauteur : ne pas passer sous le menu
                 shell.Bar.Pin(!open);
@@ -157,17 +157,17 @@ namespace MultiClaude
         List<Control> Everything()
         {
             var items = new List<Control>();
-            // Les comptes absents de l'îlot ne sont accessibles que d'ici.
+            // Les comptes absents de l'îlot : un clic les ouvre. Le reste de leurs actions est rangé plus bas.
+            var others = new List<Control>();
             foreach (var account in shell.Accounts().Where(a => !Ui.Flag(a, "running") || !shell.Bar.Shows(Shell.KeyOf(a))))
             {
                 var one = account;
                 var app = Ui.Str(one, "app");
                 var verb = Ui.Flag(one, "running") ? "Afficher " : Ui.Flag(one, "signed_out") ? "Connecter " : "Ouvrir ";
                 var suffix = app == "antigravity" ? "" : app == "codex" ? " (Codex)" : " (Claude)";
-                var state = Ui.Flag(one, "running") ? ", ouvert" : ", fermé";
-                items.Add(Group(Ui.Str(one, "label") + suffix + state, new Control[]
+                items.Add(Item(verb + Ui.Str(one, "label") + suffix, () => shell.Show(Shell.KeyOf(one))));
+                others.Add(Group(Ui.Str(one, "label") + suffix, new Control[]
                 {
-                    Item(verb.Trim(), () => shell.Show(Shell.KeyOf(one))),
                     Item("Renommer…", () => Rename(one)),
                     Item("Toujours dans l'îlot", () => { Settings.SetBarMode(Shell.KeyOf(one), Settings.BarMode(Shell.KeyOf(one)) == "always" ? "open" : "always"); shell.Redraw(); },
                         Settings.BarMode(Shell.KeyOf(one)) == "always"),
@@ -176,6 +176,7 @@ namespace MultiClaude
             if (items.Count > 0) items.Add(Line());
             items.Add(Item("Ajouter un compte Claude…", () => Add("claude", "Claude")));
             items.Add(Item("Ajouter un compte Codex…", () => Add("codex", "Codex")));
+            if (others.Count > 0) items.Add(Group("Comptes hors de l'îlot", others));
             items.Add(Item("Supprimer un compte (menu complet)…", () => shell.Engine.Send("do", "menu")));
             if (shell.Interrupted) items.Add(Item("Restaurer la connexion interrompue…", () => shell.Engine.Send("do", "menu")));
             items.Add(Line());

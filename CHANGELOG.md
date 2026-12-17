@@ -5,6 +5,8 @@
 ## Multi-Claude, prochaine version
 
 - Le ZIP contient son propre Python : il n'y a plus rien à installer avant de lancer Multi-Claude.
+- Un double-clic agrandit l'îlot et montre aussi les comptes fermés : un clic sur l'un d'eux l'ouvre. Un autre double-clic le replie.
+- Le menu ouvre un compte fermé en un clic, sans passer par un sous-menu.
 - L'îlot affiche le nombre de sessions en cours et en attente de chaque compte. Le réglage « Afficher le nombre de sessions » permet de l'enlever.
 - L'îlot s'efface quand une fenêtre est en plein écran sur l'écran principal, puis revient. Le réglage « Masquer l'îlot en plein écran » permet de l'éviter.
 - Reconnecter un compte Claude garde ses réglages et ses sessions locales : seule la connexion est remplacée. Un échec, une annulation ou une coupure remet le compte dans son état d'avant.

@@ -568,7 +568,8 @@ namespace MultiClaude
             return block;
         }
 
-        public void Show(Dictionary<string, object> account, List<Dictionary<string, object>> limits)
+        // launch : compte fermé montré dans l'îlot agrandi. Ses chiffres sont dans l'infobulle, la place va à l'action.
+        public void Show(Dictionary<string, object> account, List<Dictionary<string, object>> limits, bool launch)
         {
             bool running = Ui.Flag(account, "running"), loading = Ui.Flag(account, "loading");
             var families = limits.GroupBy(l => Ui.Str(l, "group")).ToList();
@@ -581,6 +582,21 @@ namespace MultiClaude
             table.ColumnDefinitions.Clear();
             heading.Children.Clear();
             tally.Show(account);
+            if (launch)
+            {
+                var name = Put(Ui.Str(account, "short"), 0, 0, 12.5, "Ink", true, 0);
+                name.MaxWidth = 130;
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                name.HorizontalAlignment = HorizontalAlignment.Left;
+                bool login = Ui.Str(account, "name") != "" && Ui.Flag(account, "signed_out");
+                var act = Ui.Text(login ? "Se connecter" : "Ouvrir", 11.5, "Ink");
+                act.TextTrimming = TextTrimming.None;
+                var button = new Border { Child = act, Background = Ui.Brush("Track"), CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 1, 8, 2), Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+                Grid.SetRow(button, 1);
+                Grid.SetRowSpan(button, 2);
+                table.Children.Add(button);
+                return;
+            }
             bool alone = families.Count < 2;
             if (alone)
             {
@@ -728,11 +744,11 @@ namespace MultiClaude
 
         void Describe() { AutomationProperties.SetName(this, (highlighted ? "Au premier plan. " : "") + description); }
 
-        public void Apply(Dictionary<string, object> account)
+        public void Apply(Dictionary<string, object> account, bool launch)
         {
             Running = Ui.Flag(account, "running");
             var limits = Ui.List(account, "limits").Where(l => Ui.Flag(l, "main")).ToList();
-            Cell.Show(account, limits);
+            Cell.Show(account, limits, launch);
             Brief.Show(account, limits.GroupBy(l => Ui.Str(l, "group")).ToList());
 
             var doing = Settings.Sessions && Tally.Words(account) != "" ? Tally.Words(account) : Ui.Doing(account);
@@ -827,7 +843,7 @@ namespace MultiClaude
         readonly StackPanel chips = new StackPanel { Orientation = Orientation.Horizontal };
         readonly Grid strip = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Height = Notch.Low };
         readonly Blob blob;
-        readonly DispatcherTimer folding;
+        readonly DispatcherTimer folding, single;
         readonly Button bubble;
         readonly TranslateTransform bubbleShift = new TranslateTransform();
         readonly Dictionary<string, Chip> byKey = new Dictionary<string, Chip>();
@@ -891,6 +907,8 @@ namespace MultiClaude
             };
             folding = new DispatcherTimer(TimeSpan.FromMilliseconds(350), DispatcherPriority.Normal, (s, e) => { folding.Stop(); if (!held) clicked = false; Unfold(); }, Dispatcher);
             folding.Stop();
+            single = new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Input, (s, e) => { single.Stop(); shell.Show(wanted); }, Dispatcher);
+            single.Stop();
             IsKeyboardFocusWithinChanged += (s, e) => { if (!IsKeyboardFocusWithin && !IsMouseOver) clicked = false; Unfold(); };
             KeyboardNavigation.SetDirectionalNavigation(chips, KeyboardNavigationMode.Cycle);  // flèches entre les comptes
             KeyboardNavigation.SetTabNavigation(chips, KeyboardNavigationMode.Once);
@@ -911,7 +929,15 @@ namespace MultiClaude
                 if (!Motion.Reduced) Motion.Run(notch, Notch.PointerProperty, e.GetPosition(notch).X, 260);  // le renflement suit, un peu en retard
             };
             MouseLeave += (s, e) => { Magnify(double.NaN); Motion.Run(notch, Notch.BulgeProperty, 0, Motion.Long, Motion.Bounce); folding.Start(); };
-            PreviewMouseLeftButtonDown += (s, e) => { pressed = Pointer(); origin = Settings.Center; dragging = false; };
+            PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                pressed = Pointer();
+                origin = Settings.Center;
+                dragging = false;
+                if (e.ClickCount < 2 || bubble.IsMouseOver) return;
+                e.Handled = true;  // les clics suivants ne visent plus le compte
+                if (e.ClickCount == 2) { single.Stop(); Spread(); }
+            };
             PreviewMouseMove += Drag;
             PreviewMouseLeftButtonUp += Release;
             SourceInitialized += (s, e) =>
@@ -939,6 +965,7 @@ namespace MultiClaude
                 slow.Stop();
                 quick.Stop();
                 folding.Stop();
+                single.Stop();
                 if (backdrop != null) backdrop.Stop();
                 Release();
             };
@@ -964,12 +991,26 @@ namespace MultiClaude
         }
 
         // Un clic passe à la fenêtre du compte. Réglage « au clic » : le premier agrandit d'abord l'îlot.
+        // Hors clavier, il attend un instant : un double-clic agrandit l'îlot et ne doit ouvrir aucune fenêtre.
         bool clicked;
+        string wanted;
         public void Press(string key)
         {
-            if (Settings.Grow != "click" || unfolded) { if (IsMouseOver) notch.Wobble(Mouse.GetPosition(notch).X); shell.Show(key); return; }
-            clicked = true;
-            Unfold();
+            if (Settings.Grow == "click" && !unfolded) { clicked = true; Unfold(); return; }
+            if (IsMouseOver) notch.Wobble(Mouse.GetPosition(notch).X);
+            single.Stop();
+            if (InputManager.Current.MostRecentInputDevice is KeyboardDevice) { shell.Show(key); return; }
+            wanted = key;
+            single.Start();
+        }
+
+        // Double-clic : le grand affichage, avec aussi les comptes fermés ; un autre double-clic le replie.
+        public void Spread()
+        {
+            if (!Pinned) { Pin(true); return; }
+            Pinned = clicked = false;
+            Refold();
+            shell.Redraw();
         }
 
         // Le menu général, sans passer par la souris.
@@ -983,7 +1024,7 @@ namespace MultiClaude
         public FrameworkElement Strip { get { return strip; } }
         public bool Unfolded { get { return unfolded; } }
 
-        // Agrandi depuis le menu : il le reste jusqu'à « Réduire ».
+        // Agrandi par un double-clic ou depuis le menu : il le reste jusqu'au prochain double-clic ou « Réduire ».
         public bool Pinned { get; private set; }
 
         public void Pin(bool on)
@@ -995,6 +1036,7 @@ namespace MultiClaude
                 if (Settings.Grow == "always") Settings.Grow = "never";
             }
             Refold();
+            shell.Redraw();  // les comptes fermés entrent ou sortent
         }
 
         // Un réglage d'agrandissement vient de changer, menu ouvert : l'appliquer sans attendre sa fermeture.
@@ -1216,6 +1258,9 @@ namespace MultiClaude
             return new Rect(middle - notch.Span / 2, rect.Top / scale, notch.Span, Notch.High);
         }
 
+        // Un compte fermé, absent de la barre compacte, qu'un clic peut ouvrir depuis l'îlot agrandi.
+        bool Launches(string key, bool running) { return Pinned && !running && Settings.BarMode(key) == "open"; }
+
         TextBlock nobody;
 
         public void Apply(Dictionary<string, object> state)
@@ -1230,12 +1275,12 @@ namespace MultiClaude
                     seen.Add(key);
                     Chip chip;
                     if (!byKey.TryGetValue(key, out chip)) { chip = new Chip(key, shell); byKey[key] = chip; }
-                    chip.Apply(account);
+                    chip.Apply(account, Launches(key, Ui.Flag(account, "running")));
                     foreach (var pid in (IEnumerable)account["pids"]) owners[Convert.ToInt32(pid)] = key;
                 }
             ready = true;
             Unfold();
-            var shown = seen.Where(k => { var mode = Settings.BarMode(k); return mode == "always" || (mode == "open" && byKey[k].Running); }).ToList();
+            var shown = seen.Where(k => { var mode = Settings.BarMode(k); return mode == "always" || (mode == "open" && byKey[k].Running) || Launches(k, byKey[k].Running); }).ToList();
             if (chips.Children.Count > 0 && shown.SequenceEqual(chips.Children.OfType<Chip>().Select(c => c.Key))) { Fold(); return; }
             var before = chips.Children.OfType<Chip>().ToList();
             chips.Children.Clear();
