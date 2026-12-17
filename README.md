@@ -24,9 +24,9 @@
 
 ## Installation
 
-Il faut Windows 10 ou 11, [Python](https://www.python.org/downloads/windows/) 3.9 ou plus récent, et au moins une des applications Claude, Codex ou Antigravity.
+Il faut Windows 10 ou 11 (64 bits) et au moins une des applications Claude, Codex ou Antigravity. Python est fourni dans le ZIP (environ 14 Mo), il n'y a rien d'autre à installer. Seule la v3.0.0 demande encore [Python](https://www.python.org/downloads/windows/) 3.9 ou plus récent.
 
-1. Télécharge **`Multi-Claude-v3.0.0.zip`** depuis la [dernière version](https://github.com/Karmadibsa/multi-claude/releases/latest).
+1. Télécharge **`Multi-Claude-vX.Y.Z.zip`** depuis la [dernière version](https://github.com/Karmadibsa/multi-claude/releases/latest).
 2. Décompresse-le où tu veux, sauf dans `Program Files` : l'application écrit dans son dossier.
 3. Lance `MultiClaude.exe`. Garde-le avec les autres fichiers, il en a besoin.
 
@@ -72,7 +72,7 @@ Les réglages s'appliquent tout de suite et le menu reste ouvert, pour comparer 
 
 ### Gestionnaire complet
 
-Le menu en console d'AI Multi-Instance reste disponible avec `python main.py`, par exemple pour supprimer un compte ou utiliser le relais automatique de Codex. Son mode d'emploi est dans le [README d'origine](https://github.com/Zoltak-Dev/ai-multi-instance#readme).
+Le menu en console d'AI Multi-Instance reste disponible avec `python\python.exe main.py`, lancé depuis le dossier de Multi-Claude, par exemple pour supprimer un compte ou utiliser le relais automatique de Codex. Son mode d'emploi est dans le [README d'origine](https://github.com/Zoltak-Dev/ai-multi-instance#readme).
 
 ## Tes données
 
@@ -103,14 +103,16 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
-Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests :
+Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :
 
 ```powershell
 python tools/package.py 3.0.0
 python -m unittest discover
 ```
 
-Ces tests couvrent le gestionnaire d'origine, pas l'îlot.
+Le ZIP embarque le Python « embeddable » officiel, téléchargé depuis python.org, gardé dans `build/` et vérifié par son empreinte SHA-256. Avec `--sans-python`, le ZIP ne le contient pas.
+
+Ces tests couvrent le gestionnaire d'origine, le contenu du ZIP et la recherche de Python, pas l'îlot.
 
 ## Licence
 

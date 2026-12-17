@@ -253,6 +253,9 @@ namespace MultiClaude
 
         static string FindPython()
         {
+            // Le ZIP de release embarque le sien : il passe avant tout Python installé sur le PC.
+            var bundled = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, @"python\python.exe");
+            if (File.Exists(bundled)) return bundled;
             foreach (var folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
             {
                 try
