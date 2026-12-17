@@ -4,6 +4,7 @@
 
 ## Multi-Claude, prochaine version
 
+- Le ZIP contient son propre Python : il n'y a plus rien à installer avant de lancer Multi-Claude.
 - Reconnecter un compte Claude garde ses réglages et ses sessions locales : seule la connexion est remplacée. Un échec, une annulation ou une coupure remet le compte dans son état d'avant.
 - La connexion gardée pour lire les quotas d'une fenêtre ouverte est oubliée dès que le compte change, ou que son profil est supprimé, renommé ou reconnecté.
 - Un lien de dossier ou un nom court Windows ne peut plus désigner un autre compte, ni faire écrire une connexion Codex hors de son dossier.
