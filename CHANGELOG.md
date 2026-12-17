@@ -2,7 +2,17 @@
 
 [Release instructions](.github/signpath/SETUP.md#publish-a-windows-release)
 
+## Multi-Claude v3.0.0 — L'îlot
+
+- Un îlot toujours visible en haut de l'écran montre les quotas de 5 h et de 7 jours de chaque compte ouvert, et signale quand l'IA travaille.
+- Antigravity rejoint Claude et Codex, avec des quotas séparés pour Gemini et Claude.
+- Ouvrir, fermer, ajouter et renommer un compte se fait depuis l'îlot.
+- Sept styles, dont du verre liquide, et des animations réglables.
+- Un ZIP prêt à l'emploi, sans compilation.
+
 ## Unreleased
+
+Changements repris d'AI Multi-Instance.
 
 - Add a Windows setup script that finds or installs Git and Python, then puts AI Multi-Instance on the desktop with a shortcut.
 - Attach the Windows installer to each GitHub release so the direct download stays current.

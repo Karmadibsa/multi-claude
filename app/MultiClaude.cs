@@ -210,7 +210,16 @@ namespace MultiClaude
 
         public void Start()
         {
-            var info = new ProcessStartInfo(FindPython(), "-X utf8 \"" + script + "\"")
+            var python = FindPython();
+            if (python == null)
+            {
+                var answer = MessageBox.Show("Multi-Claude a besoin de Python 3.9 ou plus récent, introuvable sur ce PC.\n\nOuvrir la page de téléchargement de Python ? Relance ensuite Multi-Claude.",
+                    "Multi-Claude", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                if (answer == MessageBoxResult.Yes) Process.Start("https://www.python.org/downloads/windows/");
+                Application.Current.Shutdown();
+                return;
+            }
+            var info = new ProcessStartInfo(python, "-X utf8 \"" + script + "\"")
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true,
                 RedirectStandardOutput = true, StandardOutputEncoding = new UTF8Encoding(false),
@@ -253,7 +262,30 @@ namespace MultiClaude
                 }
                 catch (ArgumentException) { }
             }
-            return "python.exe";
+            // L'installateur de Python ne l'ajoute pas au PATH par défaut, mais le déclare toujours dans le registre.
+            foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+                foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+                    using (var root = RegistryKey.OpenBaseKey(hive, view))
+                    using (var core = root.OpenSubKey(@"Software\Python\PythonCore"))
+                    {
+                        if (core == null) continue;
+                        foreach (var name in core.GetSubKeyNames().OrderByDescending(Rank).Where(n => Rank(n) >= new Version(3, 9)))
+                            using (var install = core.OpenSubKey(name + @"\InstallPath"))
+                            {
+                                var path = install == null ? null : install.GetValue("") as string;
+                                if (string.IsNullOrEmpty(path)) continue;
+                                path = Path.Combine(path, "python.exe");
+                                if (File.Exists(path)) return path;
+                            }
+                    }
+            return null;
+        }
+
+        // « 3.12 » ou « 3.12-32 » ; autre chose passe en dernier.
+        static Version Rank(string name)
+        {
+            Version version;
+            return Version.TryParse(name.Split('-')[0], out version) ? version : new Version(0, 0);
         }
 
         public void Send(params object[] pairs)

@@ -17,6 +17,8 @@
 
 - **Au repos :** l'icône de chaque application ouverte et deux petites barres. Celle du haut est la limite de 5 h, celle du bas la limite de 7 jours.
 - **Agrandi, depuis le menu :** les pourcentages restants et le délai avant chaque remise à zéro.
+<p align="center"><img src="docs/repos.png" alt="L'îlot au repos, petit, puis agrandi avec les pourcentages et les délais" width="900"></p>
+
 - **Vague animée :** l'IA travaille en ce moment (Claude Code et Codex).
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
 
@@ -24,14 +26,13 @@
 
 Il faut Windows 10 ou 11, [Python](https://www.python.org/downloads/windows/) 3.9 ou plus récent, et au moins une des applications Claude, Codex ou Antigravity.
 
-1. Télécharge le projet avec **Code → Download ZIP** et décompresse-le, ou clone-le :
+1. Télécharge **`Multi-Claude-v3.0.0.zip`** depuis la [dernière version](https://github.com/Karmadibsa/multi-claude/releases/latest).
+2. Décompresse-le où tu veux, sauf dans `Program Files` : l'application écrit dans son dossier.
+3. Lance `MultiClaude.exe`. Garde-le avec les autres fichiers, il en a besoin.
 
-   ```powershell
-   git clone https://github.com/Karmadibsa/multi-claude.git
-   ```
+L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**, puis **Exécuter quand même**. Tu peux aussi le compiler toi-même, voir [Développement](#développement).
 
-2. Double-clique sur `build.bat`. Il crée `MultiClaude.exe` en quelques secondes, avec le compilateur déjà présent dans Windows.
-3. Lance `MultiClaude.exe`. Garde-le dans son dossier : il a besoin des autres fichiers.
+Pour mettre à jour, quitte Multi-Claude puis décompresse la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes.
 
 ## Utilisation
 
@@ -43,11 +44,19 @@ Il faut Windows 10 ou 11, [Python](https://www.python.org/downloads/windows/) 3.
 | Bouton rond à droite, îlot agrandi | Le menu : ouvrir un compte fermé, en ajouter un, actualiser, changer de style, régler, quitter |
 | Glisser l'îlot | Le déplace le long du bord de l'écran |
 
+<p align="center"><img src="docs/menus.png" alt="Le menu, avec les boutons Actualiser, Centrer et Réduire, puis les choix de style et d'animation" width="820"></p>
+
 Les réglages permettent aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran et de le lancer au démarrage de Windows.
 
 ### Styles
 
-Noir, blanc, ou verre : neutre, bleu, violet, rose ou vert. Le menu **Effet de verre** va de *Léger* à *Verre liquide*. Plus il est poussé, plus les couleurs passent à travers et plus les bords courbent l'image. Le fond reste toujours fortement flouté pour que les chiffres se lisent. *Verre liquide* courbe fortement les bords, comme une goutte, mais se lit moins bien devant une page blanche.
+Noir, blanc, ou verre : neutre, bleu, violet, rose ou vert.
+
+<p align="center"><img src="docs/styles.png" alt="L'îlot en noir, blanc, verre neutre, bleu, violet, rose et vert" width="900"></p>
+
+Le menu **Effet de verre** va de *Léger* à *Verre liquide*. Plus il est poussé, plus les couleurs passent à travers et plus les bords courbent l'image. Le fond reste toujours fortement flouté pour que les chiffres se lisent. *Verre liquide* courbe fortement les bords, comme une goutte, mais se lit moins bien devant une page blanche.
+
+<p align="center"><img src="docs/verre.png" alt="Les quatre niveaux de verre, de léger à liquide" width="900"></p>
 
 Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d'écran. Windows doit l'en exclure pour qu'il ne se reflète pas dans son propre verre.
 
@@ -89,7 +98,10 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
+Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests :
+
 ```powershell
+python tools/package.py 3.0.0
 python -m unittest discover
 ```
 
