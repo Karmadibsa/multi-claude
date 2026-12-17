@@ -299,7 +299,7 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        return {"version": engine.MANAGER_VERSION, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}

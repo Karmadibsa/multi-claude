@@ -70,6 +70,9 @@ namespace MultiClaude
             if (Now.Tint != null && Depth.Now.Clear) { colors["Plenty"] = "#B8FFD0"; colors["Low"] = "#FFEBAE"; colors["Empty"] = "#FFD9D4"; colors["Muted"] = "#FFFFFF"; }
             foreach (var color in colors)
                 theme = Regex.Replace(theme, "(<SolidColorBrush x:Key=\"" + color.Key + "\" Color=\")[^\"]+", "${1}" + color.Value);
+            // Les durées du thème sont des noms : elles suivent les réglages d'animation.
+            foreach (var span in new Dictionary<string, int> { { "Quick", Motion.Quick }, { "Base", Motion.Base }, { "Slow", Motion.Slow } })
+                theme = theme.Replace("Duration=\"" + span.Key + "\"", "Duration=\"" + Motion.Span(span.Value) + "\"");
             var merged = Application.Current.Resources.MergedDictionaries;
             merged.Clear();
             Ui.Theme = (ResourceDictionary)XamlReader.Parse(theme);

@@ -713,8 +713,39 @@ namespace MultiClaude
             Motion.Run(scale, ScaleTransform.ScaleYProperty, 1, Motion.Long, Motion.Bounce, rank * 45);
         }
 
+        // Un compte arrive en s'ouvrant depuis rien, et part en se refermant : ses voisins glissent.
+        public bool Leaving { get; private set; }
+
+        public void Arrive()
+        {
+            Leaving = false;
+            wide = 0;
+            Stage.BeginAnimation(WidthProperty, null);
+            Stage.Width = 0;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 0;
+            Motion.Run(this, OpacityProperty, 1, Motion.Slow);
+        }
+
+        public void Leave()
+        {
+            if (Leaving) return;
+            Leaving = true;
+            Motion.Run(Stage, WidthProperty, 0, Motion.Base);
+            Motion.Run(this, OpacityProperty, 0, Motion.Quick);
+        }
+
+        public void Stay()
+        {
+            if (!Leaving) return;
+            Leaving = false;
+            wide = 0;  // Fold lui rend sa largeur, depuis celle affichée
+            Motion.Run(this, OpacityProperty, 1, Motion.Quick);
+        }
+
         public void Fold(bool unfold, int rank)
         {
+            if (Leaving) return;
             if (unfold != unfolded)
             {
                 unfolded = unfold;
@@ -867,7 +898,8 @@ namespace MultiClaude
         readonly StackPanel chips = new StackPanel { Orientation = Orientation.Horizontal };
         readonly Grid strip = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Height = Notch.Low };
         readonly Blob blob;
-        readonly DispatcherTimer folding, single;
+        readonly DispatcherTimer folding, single, sweep;
+        bool swept;
         readonly Button bubble;
         readonly TranslateTransform bubbleShift = new TranslateTransform();
         readonly Dictionary<string, Chip> byKey = new Dictionary<string, Chip>();
@@ -935,6 +967,8 @@ namespace MultiClaude
             folding.Stop();
             single = new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Input, (s, e) => { single.Stop(); shell.Show(wanted); }, Dispatcher);
             single.Stop();
+            sweep = new DispatcherTimer(TimeSpan.FromMilliseconds(Motion.Base), DispatcherPriority.Normal, (s, e) => { sweep.Stop(); swept = true; shell.Redraw(); swept = false; }, Dispatcher);
+            sweep.Stop();
             IsKeyboardFocusWithinChanged += (s, e) => { if (!IsKeyboardFocusWithin && !IsMouseOver) clicked = false; Unfold(); };
             KeyboardNavigation.SetDirectionalNavigation(chips, KeyboardNavigationMode.Cycle);  // flèches entre les comptes
             KeyboardNavigation.SetTabNavigation(chips, KeyboardNavigationMode.Once);
@@ -992,6 +1026,7 @@ namespace MultiClaude
                 quick.Stop();
                 folding.Stop();
                 single.Stop();
+                sweep.Stop();
                 if (backdrop != null) backdrop.Stop();
                 Release();
             };
@@ -1308,19 +1343,26 @@ namespace MultiClaude
             ready = true;
             Unfold();
             var shown = seen.Where(k => { var mode = Settings.BarMode(k); return mode == "always" || (mode == "open" && byKey[k].Running) || Launches(k, byKey[k].Running); }).ToList();
-            if (chips.Children.Count > 0 && shown.SequenceEqual(chips.Children.OfType<Chip>().Select(c => c.Key))) { Fold(); return; }
             var before = chips.Children.OfType<Chip>().ToList();
+            foreach (var chip in before.Where(c => shown.Contains(c.Key))) chip.Stay();
+            if (chips.Children.Count > 0 && shown.SequenceEqual(before.Select(c => c.Key))) { Fold(); return; }
+            // Ceux qui partent se referment d'abord ; la liste est refaite juste après.
+            var gone = before.Where(c => !shown.Contains(c.Key)).ToList();
+            if (gone.Count > 0 && shown.Count > 0 && !swept && !Motion.Reduced)
+            {
+                foreach (var chip in gone) chip.Leave();
+                Fold();
+                if (!sweep.IsEnabled) { sweep.Interval = Motion.Span(Motion.Base); sweep.Start(); }
+                return;
+            }
             chips.Children.Clear();
             foreach (var key in shown)
             {
                 var chip = byKey[key];
                 chips.Children.Add(chip);
                 if (!before.Contains(chip) && before.Count > 0 && !Motion.Reduced)
-                {
-                    chip.BeginAnimation(OpacityProperty, null);
-                    chip.Opacity = 0;
-                    Motion.Run(chip, OpacityProperty, 1, Motion.Slow);
-                }
+                    chip.Arrive();
+                else chip.Stay();
             }
             Fold();
             notch.Wobble();

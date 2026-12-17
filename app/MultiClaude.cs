@@ -529,6 +529,7 @@ namespace MultiClaude
             Engine.Start();
         }
 
+        public string Version { get { return Ui.Str(last, "version"); } }
         public bool Interrupted { get { return Ui.Flag(last, "interrupted"); } }
         public IEnumerable<Dictionary<string, object>> Accounts() { return Ui.List(last, "apps").SelectMany(app => Ui.List(app, "accounts")); }
         public Dictionary<string, object> Find(string key) { return Accounts().FirstOrDefault(a => KeyOf(a) == key); }
@@ -571,10 +572,9 @@ namespace MultiClaude
             held.Clear();
             if (fresh.Count == 0) return;
             if (Ui.Flag(Alerts, "windows")) Tray.Show(string.Join("\n", fresh.Select(a => Ui.Str(a, "text")).Take(3).ToArray()), () => Show(KeyOf(fresh[0])));
-            var lines = (notice == null ? new List<Dictionary<string, object>>() : notice.Lines).Concat(fresh).ToList();
-            if (notice != null) notice.Close();
+            if (notice != null && notice.Add(fresh)) return;  // déjà affiché : les lignes s'y ajoutent
             if (toast != null) toast.Close();
-            var next = notice = new Notice(lines.Skip(Math.Max(0, lines.Count - 4)).ToList(), Show);
+            var next = notice = new Notice(fresh, Show);
             next.Closed += (s, e) => { if (notice == next) notice = null; };
             next.Appear(Bar.Bounds());
         }
@@ -586,13 +586,21 @@ namespace MultiClaude
         {
             bool open = Bar.Unfolded, pinned = Bar.Pinned;
             Settings.Style = style;
-            Look.Use(style);
             Motion.Load();
+            Look.Use(style);
             Bar.Close();
             Bar = new Island(this, open, pinned);
             Bar.Show();
             Redraw();
             if (page != null) page.Repaint();
+        }
+
+        // Nouveau réglage d'animation : le thème reprend les durées, l'îlot les montre.
+        public void Retime()
+        {
+            Motion.Load();
+            Look.Use(Settings.Style);
+            Bar.Preview();
         }
 
         // La page de réglages, une seule à la fois.
@@ -668,8 +676,8 @@ namespace MultiClaude
                     if (args[i] == "--backend") { backend = Path.GetFullPath(args[i + 1]); installed = false; }  // essais
 
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                Look.Use(Settings.Style);
                 Motion.Load();
+                Look.Use(Settings.Style);
                 var shell = new Shell();
                 app.Startup += (s, e) =>
                 {

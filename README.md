@@ -50,7 +50,7 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 
 <p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
 
-La page **Réglages** a quatre rubriques : *Apparence*, *Îlot*, *Alertes* et *Comptes*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
+La page **Réglages** a cinq rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
 
 ### Reconnecter un compte Claude
 
@@ -85,6 +85,10 @@ Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d
 ### Animations
 
 Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
+
+### Signaler un problème
+
+Clic droit sur l'îlot, **Signaler un problème** : décris ce qui s'est passé, et la page GitHub s'ouvre déjà remplie. Rien n'est envoyé avant que tu valides sur GitHub. Les infos techniques jointes (version, Windows, style, nombre de comptes, dernière erreur) sont affichées avant, sans nom de compte, et tu peux les retirer. Le message est public et demande un compte GitHub.
 
 ### Gestionnaire complet
 

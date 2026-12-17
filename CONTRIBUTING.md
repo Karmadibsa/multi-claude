@@ -6,6 +6,47 @@ python -m unittest discover
 
 `build.bat` compile `MultiClaude.exe`. La CI lance les tests sous Python 3.9 et 3.12 et compile l'exe à chaque push et pull request.
 
+## Mouvement
+
+Le mouvement montre ce qui a changé et d'où cela vient. Il n'est jamais décoratif. Toute nouvelle interface passe par ce système.
+
+**Réglages communs**, dans la classe `Motion` (`app/MultiClaude.cs`) :
+
+| Nom | Usage |
+| --- | --- |
+| `Quick`, 120 ms | Survol, disparition |
+| `Base`, 220 ms | Apparition, changement d'état |
+| `Slow`, 420 ms | Déplacement, fondu de page |
+| `Long` | Ressort, selon le réglage de l'utilisateur |
+| `Stagger`, 30 ms | Décalage entre deux blocs, sept au plus |
+| `Out`, `Soft` | Courbes d'arrivée et de départ |
+| `Bounce`, `Stretch` | Ressort franc, ressort retenu |
+
+Dans `theme.xaml`, une durée s'écrit par son nom (`Duration="Quick"`) : elle suit la vitesse choisie et tombe à zéro quand les animations sont coupées.
+
+**Primitives**, dans `app/Flow.cs` :
+
+| Primitive | Quand |
+| --- | --- |
+| `Flow.Enter`, `Flow.Cascade` | Un bloc ou une rubrique arrive |
+| `Flow.Dissolve` | Un contenu en remplace un autre |
+| `Flow.Open` | Une ligne s'ajoute à une liste |
+| `Flow.Unroll` | Un menu s'ouvre |
+| `Flow.Settle`, `Flow.Paint` | Interrupteur, case, couleur de texte |
+| `Glider` | Une sélection passe d'un choix à l'autre |
+| `Chip.Arrive`, `Leave`, `Stay` | Un compte entre dans l'îlot, en sort, ou se ravise |
+
+**Règles**
+
+- Utiliser `Motion.Run` sans valeur de départ : l'animation repart de ce qui est affiché, donc elle s'interrompt et s'inverse.
+- L'action s'exécute tout de suite. Elle n'attend jamais la fin d'une animation.
+- Rien ne bouge au premier affichage d'un contrôle : il est déjà dans son état.
+- Animer la position et l'opacité. Réserver la largeur et la hauteur aux petits éléments.
+- Pas de rebond sur une dimension qui peut approcher zéro.
+- Avec `Motion.Reduced`, l'état final s'affiche directement.
+
+**Avant de livrer**, essayer chaque écran : clics rapides et répétés, retour en arrière en pleine animation, style clair et sombre, animations sur *Aucune* et sur *Gélatine*.
+
 ## Publier une version
 
 La version de Multi-Claude est `MANAGER_VERSION` dans `engine.py`. Le tag, le nom du ZIP et la version proposée aux utilisateurs en découlent.

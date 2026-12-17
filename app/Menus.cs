@@ -88,6 +88,7 @@ namespace MultiClaude
             if (shown != null) shown.IsOpen = false;
             var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, VerticalOffset = 8 };
             foreach (var item in items) menu.Items.Add(item);
+            menu.Opened += (s, e) => Flow.Unroll(menu);
             menu.Closed += (s, e) => { if (shown == menu) { shown = null; shell.Bar.Hold(false); } };
             shown = menu;
             shell.Bar.Hold(true);
@@ -145,6 +146,7 @@ namespace MultiClaude
                 items.Add(Toggle("Silence pendant 1 heure", Ui.Flag(shell.Alerts, "quiet"), on => shell.Engine.Send("do", "alerts", "set", "quiet", "value", on)));
             items.Add(Item("Gérer les comptes…", () => shell.Configure("Comptes")));
             items.Add(Item("Réglages…", () => shell.Configure("Apparence")));
+            items.Add(Item("Signaler un problème…", () => shell.Configure("Aide")));
             items.Add(Line());
             items.Add(Item("Quitter Multi-Claude", shell.Quit));
             return items;
@@ -215,7 +217,13 @@ namespace MultiClaude
             Motion.Run(slide, TranslateTransform.YProperty, 0, Motion.Long, Motion.Bounce);
         }
 
-        protected void Vanish() { Motion.Run(card, OpacityProperty, 0, Motion.Quick, Motion.Soft, 0, (s, e) => Close()); }
+        // Repart d'où elle est venue, même en pleine arrivée.
+        protected void Vanish()
+        {
+            card.IsHitTestVisible = false;
+            Motion.Run(slide, TranslateTransform.YProperty, -10, Motion.Quick, Motion.Soft);
+            Motion.Run(card, OpacityProperty, 0, Motion.Quick, Motion.Soft, 0, (s, e) => Close());
+        }
     }
 
     // Une question : un texte, parfois un champ, et deux boutons. Se fermer sans répondre vaut « Annuler ».
@@ -277,44 +285,62 @@ namespace MultiClaude
     class Notice : Card
     {
         readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
-        public readonly List<Dictionary<string, object>> Lines;
+        readonly StackPanel body = new StackPanel { Margin = new Thickness(-10, -6, -10, -6) };
+        readonly Action<string> open;
+        bool leaving;
+        public int Count { get { return body.Children.Count; } }
 
         public Notice(List<Dictionary<string, object>> lines, Action<string> open) : base(460)
         {
-            Lines = lines;
+            this.open = open;
             ShowActivated = false;
-            var body = new StackPanel { Margin = new Thickness(-10, -6, -10, -6) };
-            foreach (var one in lines)
-            {
-                var line = one;
-                var kind = Ui.Str(line, "kind");
-                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
-                row.Children.Add(new TextBlock
-                {
-                    Text = kind == "low" ? "\uE7BA" : kind == "back" ? "\uE72C" : kind == "waiting" ? "\uE8BD" : kind == "login" ? "\uE72E" : "\uE73E",
-                    Foreground = Ui.Brush(kind == "low" || kind == "login" ? "Empty" : kind == "waiting" ? "Low" : "Plenty"),
-                    FontFamily = Ui.Font("Icons"), FontSize = 15, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0),
-                });
-                var words = Ui.Text(Ui.Str(line, "text"), 13, "Ink");
-                words.TextWrapping = TextWrapping.Wrap;
-                words.MaxWidth = 380;
-                AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
-                row.Children.Add(words);
-                var button = new Button { Content = row, Style = Ui.Style("Soft"), Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0, 10, 0) };
-                AutomationProperties.SetName(button, Ui.Str(line, "text"));
-                button.Click += (s, e) => { Leave(); open(Shell.KeyOf(line)); };
-                body.Children.Add(button);
-            }
+            foreach (var line in lines.Skip(Math.Max(0, lines.Count - 4))) body.Children.Add(Line(line));
             Body = body;
             timer.Tick += (s, e) => Leave();
             Loaded += (s, e) => timer.Start();
             MouseEnter += (s, e) => timer.Stop();
-            MouseLeave += (s, e) => timer.Start();
+            MouseLeave += (s, e) => { if (!leaving) timer.Start(); };
             MouseRightButtonUp += (s, e) => Leave();
             Closed += (s, e) => timer.Stop();
         }
 
-        void Leave() { timer.Stop(); Vanish(); }
+        // De nouvelles lignes, quatre au plus. Faux si le message est déjà en train de partir.
+        public bool Add(List<Dictionary<string, object>> lines)
+        {
+            if (leaving) return false;
+            foreach (var line in lines)
+            {
+                var row = Line(line);
+                body.Children.Add(row);
+                Flow.Open(row);
+            }
+            while (body.Children.Count > 4) body.Children.RemoveAt(0);
+            if (!IsMouseOver) { timer.Stop(); timer.Start(); }
+            return true;
+        }
+
+        Button Line(Dictionary<string, object> line)
+        {
+            var kind = Ui.Str(line, "kind");
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
+            row.Children.Add(new TextBlock
+            {
+                Text = kind == "low" ? "\uE7BA" : kind == "back" ? "\uE72C" : kind == "waiting" ? "\uE8BD" : kind == "login" ? "\uE72E" : "\uE73E",
+                Foreground = Ui.Brush(kind == "low" || kind == "login" ? "Empty" : kind == "waiting" ? "Low" : "Plenty"),
+                FontFamily = Ui.Font("Icons"), FontSize = 15, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0),
+            });
+            var words = Ui.Text(Ui.Str(line, "text"), 13, "Ink");
+            words.TextWrapping = TextWrapping.Wrap;
+            words.MaxWidth = 380;
+            AutomationProperties.SetLiveSetting(words, AutomationLiveSetting.Polite);
+            row.Children.Add(words);
+            var button = new Button { Content = row, Style = Ui.Style("Soft"), Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0, 10, 0) };
+            AutomationProperties.SetName(button, Ui.Str(line, "text"));
+            button.Click += (s, e) => { Leave(); open(Shell.KeyOf(line)); };
+            return button;
+        }
+
+        void Leave() { leaving = true; timer.Stop(); Vanish(); }
     }
 
     // Notification Windows : elle passe par une icône dans la zone de notification, présente le temps de l'alerte.

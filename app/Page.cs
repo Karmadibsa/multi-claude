@@ -17,10 +17,12 @@ namespace MultiClaude
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-        static readonly string[] tabs = { "Apparence|", "Îlot|", "Alertes|", "Comptes|" };
+        static readonly string[] tabs = { "Apparence|", "Îlot|", "Alertes|", "Comptes|", "Aide|" };
         readonly Shell shell;
         string tab, drawn = "";
         ScrollViewer view;
+        Grid root, stage;
+        Glider rail;
 
         public SettingsPage(Shell shell, string tab)
         {
@@ -41,9 +43,21 @@ namespace MultiClaude
 
         public void Go(string next)
         {
+            int rank = Array.FindIndex(tabs, one => one.Split('|')[0] == next);
+            if (next != tab && rank >= 0) rail.Pick(rank);  // la sélection glisse, puis Turn
+        }
+
+        // Change de rubrique. Le contenu suit le sens du menu : il monte quand on descend dans la liste.
+        void Turn(string next)
+        {
             if (next == tab) return;
+            Func<string, int> rank = name => Array.FindIndex(tabs, one => one.Split('|')[0] == name);
+            double way = rank(next) > rank(tab) ? 1 : -1;
             tab = next;
-            Build();
+            Flow.Dissolve(stage, view, -10 * way, Motion.Quick);
+            var body = Fill();
+            view.ScrollToTop();
+            Flow.Cascade(body, 16 * way);
         }
 
         // Barre de titre aux couleurs du style (Windows 11 ; ailleurs, seulement claire ou sombre).
@@ -58,13 +72,31 @@ namespace MultiClaude
             DwmSetWindowAttribute(handle, 36, ref ink, 4);
         }
 
-        // Nouvelles couleurs : tout redessiner, au même endroit.
+        // Nouvelles couleurs : tout redessiner au même endroit, l'ancienne page se fond dans la nouvelle.
         public void Repaint()
         {
-            double at = view == null ? 0 : view.VerticalOffset;
+            double at = view.VerticalOffset;
+            var focus = IsKeyboardFocusWithin ? System.Windows.Input.Keyboard.FocusedElement as DependencyObject : null;
+            var name = focus == null ? "" : AutomationProperties.GetName(focus);
+            var before = root;
             Frame();
             Build();
+            Flow.Dissolve(root, before, 0, Motion.Slow);
+            UpdateLayout();
             view.ScrollToVerticalOffset(at);
+            if (name != "") Refocus(root, name);
+        }
+
+        static bool Refocus(DependencyObject from, string name)
+        {
+            for (int k = 0; k < VisualTreeHelper.GetChildrenCount(from); k++)
+            {
+                var child = VisualTreeHelper.GetChild(from, k);
+                var control = child as Control;
+                if (control != null && control.Focusable && AutomationProperties.GetName(control) == name) return control.Focus();
+                if (Refocus(child, name)) return true;
+            }
+            return false;
         }
 
         // L'état des comptes a changé : ne redessiner que si cela se voit, pour ne pas perdre le focus.
@@ -85,31 +117,39 @@ namespace MultiClaude
             FontFamily = Ui.Font("Text");
             FontSize = 13;
 
-            var menu = new StackPanel { Width = 170, Margin = new Thickness(12, 12, 0, 12) };
+            rail = new Glider(Orientation.Vertical, "Raised", "Ink") { Width = 170, Margin = new Thickness(12, 12, 0, 12), VerticalAlignment = VerticalAlignment.Top };
             foreach (var one in tabs)
             {
                 var name = one.Split('|')[0];
                 var row = new StackPanel { Orientation = Orientation.Horizontal };
                 row.Children.Add(new TextBlock { Text = one.Split('|')[1], FontFamily = Ui.Font("Icons"), FontSize = 15, Width = 28, VerticalAlignment = VerticalAlignment.Center });
                 row.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
-                var button = new RadioButton { Content = row, Style = Ui.Style("Tab"), IsChecked = name == tab, GroupName = "tabs" };
-                AutomationProperties.SetName(button, name);
-                button.Checked += (s, e) => Later(() => Go(name));
-                menu.Children.Add(button);
+                rail.Add(new RadioButton { Content = row, Style = Ui.Style("Tab"), GroupName = "tabs" }, name, name == tab, () => Turn(name));
             }
+            view = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+            stage = new Grid { ClipToBounds = true };
+            stage.Children.Add(view);
+            var page = new DockPanel();
+            DockPanel.SetDock(rail, Dock.Left);
+            page.Children.Add(rail);
+            page.Children.Add(stage);
+            root = new Grid { Background = Background };
+            root.Children.Add(page);
+            Content = root;
+            Fill();
+        }
 
-            var body = new StackPanel { Margin = new Thickness(28, 18, 28, 28), MaxWidth = 620, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Panel Fill()
+        {
+            drawn = Seen();
+            var body = new StackPanel { Margin = new Thickness(28, 18, 28, 28), MaxWidth = 620 };
             if (tab == "Apparence") Appearance(body);
             else if (tab == "Îlot") Place(body);
             else if (tab == "Alertes") Warnings(body);
-            else People(body);
-            view = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-
-            var page = new DockPanel();
-            DockPanel.SetDock(menu, Dock.Left);
-            page.Children.Add(menu);
-            page.Children.Add(view);
-            Content = page;
+            else if (tab == "Comptes") People(body);
+            else Help(body);
+            view.Content = body;
+            return body;
         }
 
         void Later(Action act) { Dispatcher.BeginInvoke(act, DispatcherPriority.Background); }
@@ -149,9 +189,9 @@ namespace MultiClaude
             }
 
             Head(body, "Animations", SystemParameters.ClientAreaAnimation ? null : "Elles sont coupées dans les réglages de Windows.");
-            body.Children.Add(Choice(Motion.Levels, Settings.Motion, rank => { Settings.Motion = rank; Motion.Load(); shell.Bar.Preview(); }));
+            body.Children.Add(Choice(Motion.Levels, Settings.Motion, rank => { Settings.Motion = rank; shell.Retime(); }));
             Head(body, "Vitesse des animations", null);
-            body.Children.Add(Choice(Motion.Speeds, Settings.Speed, rank => { Settings.Speed = rank; Motion.Load(); shell.Bar.Preview(); }));
+            body.Children.Add(Choice(Motion.Speeds, Settings.Speed, rank => { Settings.Speed = rank; shell.Retime(); }));
         }
 
         void Place(Panel body)
@@ -189,6 +229,7 @@ namespace MultiClaude
                 var level = one;
                 var box = new CheckBox { Content = level + " %", Style = Ui.Style("Step"), IsChecked = levels.Contains(level.ToString()), Margin = new Thickness(0, 0, 6, 0) };
                 AutomationProperties.SetName(box, "Prévenir à " + level + " % restants");
+                Live(box);
                 box.Click += (s, e) => shell.Engine.Send("do", "alerts", "set", "level", "level", level, "value", box.IsChecked == true);
                 steps.Children.Add(box);
             }
@@ -265,6 +306,59 @@ namespace MultiClaude
             body.Children.Add(more);
         }
 
+        // --- Signaler : la page GitHub s'ouvre déjà remplie, c'est l'utilisateur qui l'envoie.
+        const string Issues = "https://github.com/Karmadibsa/multi-claude/issues";
+        string subject = "", details = "";
+        int kind;
+        bool facts = true;
+
+        void Help(Panel body)
+        {
+            Head(body, "Signaler un problème ou une idée", "La page GitHub s'ouvre déjà remplie. Rien ne part avant que tu valides là-bas. Il faut un compte GitHub, et le message sera public.");
+            body.Children.Add(Choice(new[] { "Un problème", "Une idée" }, kind, rank => kind = rank));
+
+            var title = Field(body, "En une phrase", subject, false);
+            var text = Field(body, "Ce que tu faisais, et ce qui s'est passé", details, true);
+            var send = Ui.Button("Continuer sur GitHub", "Primary", (s, e) => Open(Report.Link(Issues, subject, details, kind == 1, facts ? Report.Facts(shell) : "")));
+            send.IsEnabled = subject.Trim() != "";
+            title.TextChanged += (s, e) => { subject = title.Text; send.IsEnabled = subject.Trim() != ""; };
+            text.TextChanged += (s, e) => details = text.Text;
+
+            var shown = Ui.Text(Report.Facts(shell), 12, "Muted");
+            shown.TextWrapping = TextWrapping.Wrap;
+            shown.Opacity = facts ? 1 : 0.35;
+            var join = Switch("Joindre les infos techniques", "Sans nom de compte ni connexion. Voici tout ce qui est joint :", facts,
+                on => { facts = on; Motion.Run(shown, OpacityProperty, on ? 1 : 0.35, Motion.Base); });
+            join.Margin = new Thickness(0, 12, 0, 0);
+            body.Children.Add(join);
+            body.Children.Add(shown);
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0) };
+            row.Children.Add(send);
+            var all = Push("Voir les signalements", () => Open(Issues));
+            all.Margin = new Thickness(8, 0, 0, 0);
+            row.Children.Add(all);
+            body.Children.Add(row);
+        }
+
+        static TextBox Field(Panel body, string label, string value, bool tall)
+        {
+            var name = Ui.Text(label, 13, "Ink");
+            name.Margin = new Thickness(0, 16, 0, 6);
+            body.Children.Add(name);
+            var box = new TextBox { Text = value, MaxLength = tall ? 3000 : 120 };
+            if (tall) { box.AcceptsReturn = true; box.TextWrapping = TextWrapping.Wrap; box.Height = 110; box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto; }
+            AutomationProperties.SetName(box, label);
+            body.Children.Add(box);
+            return box;
+        }
+
+        void Open(string link)
+        {
+            try { System.Diagnostics.Process.Start(link); }
+            catch (System.ComponentModel.Win32Exception) { shell.Say("Navigateur introuvable. L'adresse est : " + Issues, "error"); }
+        }
+
         // --- Éléments
         static void Head(Panel body, string text, string note)
         {
@@ -293,20 +387,27 @@ namespace MultiClaude
             var box = new CheckBox { Content = words, Style = Ui.Style("Switch"), IsChecked = on };
             AutomationProperties.SetName(box, text);
             if (note != null) AutomationProperties.SetHelpText(box, note);
+            Live(box);
             box.Click += (s, e) => set(box.IsChecked == true);
             return box;
         }
 
+        // En place dès le premier affichage, animé ensuite.
+        static void Live(CheckBox box)
+        {
+            box.Loaded += (s, e) => Flow.Settle(box, false);
+            RoutedEventHandler change = (s, e) => { if (box.IsLoaded) Flow.Settle(box, true); };
+            box.Checked += change;
+            box.Unchecked += change;
+        }
+
         static FrameworkElement Choice(IList<string> names, int current, Action<int> pick)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var row = new Glider(Orientation.Horizontal, "PrimaryFill", "OnPrimary");
             for (int k = 0; k < names.Count; k++)
             {
                 int rank = k;
-                var button = new RadioButton { Content = names[k], Style = Ui.Style("Segment"), IsChecked = k == current };
-                AutomationProperties.SetName(button, names[k]);
-                button.Checked += (s, e) => pick(rank);
-                row.Children.Add(button);
+                row.Add(new RadioButton { Content = names[k], Style = Ui.Style("Segment") }, names[k], k == current, () => pick(rank));
             }
             return new Border { Child = row, Background = Ui.Brush("Raised"), CornerRadius = new CornerRadius(9), Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Left };
         }
@@ -321,6 +422,63 @@ namespace MultiClaude
             item.HorizontalAlignment = HorizontalAlignment.Left;
             item.Margin = new Thickness(0, 12, 0, 0);
             return item;
+        }
+    }
+
+    // Le contenu d'un signalement. Jamais de nom de compte, de dossier personnel ni de connexion.
+    static class Report
+    {
+        public static string Facts(Shell shell)
+        {
+            var lines = new List<string>();
+            lines.Add("Multi-Claude " + (shell.Version == "" ? "(version inconnue)" : shell.Version));
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                lines.Add("Windows, version " + (key == null ? "inconnue" : key.GetValue("CurrentBuildNumber") + "." + key.GetValue("UBR")) + ", écran à " + Math.Round(Depth.Pixels * 100) + " %");
+            lines.Add("Style " + Look.Now.Label.ToLower() + (Look.Now.Tint == null ? "" : ", effet " + (Settings.Glass + 1) + " sur 4") + ", animations " + Motion.Levels[Math.Max(0, Math.Min(3, Settings.Motion))].ToLower());
+            var apps = shell.Accounts().GroupBy(a => Ui.Str(a, "app")).Select(g => g.Count() + " " + (g.Key == "codex" ? "Codex" : g.Key == "antigravity" ? "Antigravity" : "Claude")).ToArray();
+            lines.Add("Comptes : " + (apps.Length == 0 ? "aucun" : string.Join(", ", apps)));
+            var error = LastError(shell);
+            if (error != "") lines.Add("Dernière erreur : " + error);
+            return string.Join("\n", lines.ToArray());
+        }
+
+        static string LastError(Shell shell)
+        {
+            try
+            {
+                var file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Program.Exe), "data", "multiclaude-error.log");
+                if (!System.IO.File.Exists(file)) return "";
+                var last = System.IO.File.ReadAllText(file).Split(new[] { "\r\n\r\n" }, StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "";
+                return Clean(string.Join("\n", last.Split('\n').Take(8).Select(l => l.TrimEnd()).ToArray()),
+                    shell.Accounts().SelectMany(a => new[] { Ui.Str(a, "label"), Ui.Str(a, "name"), Ui.Str(a, "original") }));
+            }
+            catch (System.IO.IOException) { return ""; }
+            catch (UnauthorizedAccessException) { return ""; }
+        }
+
+        public static string Clean(string text, IEnumerable<string> names)
+        {
+            var hidden = names.Concat(new[] { Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName, Environment.MachineName });
+            foreach (var one in hidden.Where(n => n.Length > 2).Distinct().OrderByDescending(n => n.Length))
+                text = System.Text.RegularExpressions.Regex.Replace(text, System.Text.RegularExpressions.Regex.Escape(one), "[masqué]", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return text.Length > 1200 ? text.Substring(0, 1200) + "…" : text;
+        }
+
+        // GitHub refuse les adresses trop longues : couper les infos techniques d'abord, puis le texte.
+        public static string Link(string issues, string subject, string details, bool idea, string facts)
+        {
+            Func<string> link = () => issues + "/new?labels=" + (idea ? "enhancement" : "bug") + "&title=" + Uri.EscapeDataString(subject.Trim())
+                + "&body=" + Uri.EscapeDataString(details.Trim() + (facts == "" ? "" : "\n\n---\n**Infos techniques**\n```\n" + facts + "\n```"));
+            while (link().Length > 7000 && facts.Length > 400) facts = Cut(facts);
+            while (link().Length > 7000 && details.Length > 100) details = Cut(details);
+            return link();
+        }
+
+        static string Cut(string text)
+        {
+            int at = text.Length - 100;
+            if (char.IsHighSurrogate(text[at - 1])) at--;  // ne pas couper un caractère en deux
+            return text.Substring(0, at);
         }
     }
 }

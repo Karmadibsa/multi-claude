@@ -39,21 +39,21 @@
     <ControlTemplate.Triggers>
       <Trigger Property="IsMouseOver" Value="True">
         <Trigger.EnterActions><BeginStoryboard><Storyboard>
-          <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.09" Duration="0:0:0.12"/>
+          <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.09" Duration="Quick"/>
         </Storyboard></BeginStoryboard></Trigger.EnterActions>
         <Trigger.ExitActions><BeginStoryboard><Storyboard>
-          <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/>
+          <DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/>
         </Storyboard></BeginStoryboard></Trigger.ExitActions>
       </Trigger>
       <Trigger Property="IsPressed" Value="True">
         <Trigger.EnterActions><BeginStoryboard><Storyboard>
-          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleX" To="0.96" Duration="0:0:0.08"/>
-          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleY" To="0.96" Duration="0:0:0.08"/>
+          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleX" To="0.96" Duration="Quick"/>
+          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleY" To="0.96" Duration="Quick"/>
         </Storyboard></BeginStoryboard></Trigger.EnterActions>
         <Trigger.ExitActions><BeginStoryboard><Storyboard>
-          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.22">
+          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleX" To="1" Duration="Base">
             <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.6"/></DoubleAnimation.EasingFunction></DoubleAnimation>
-          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.22">
+          <DoubleAnimation Storyboard.TargetName="Press" Storyboard.TargetProperty="ScaleY" To="1" Duration="Base">
             <DoubleAnimation.EasingFunction><BackEase EasingMode="EaseOut" Amplitude="0.6"/></DoubleAnimation.EasingFunction></DoubleAnimation>
         </Storyboard></BeginStoryboard></Trigger.ExitActions>
       </Trigger>
@@ -150,6 +150,7 @@
       <Setter.Value>
         <ControlTemplate TargetType="MenuItem">
           <Grid>
+            <Border x:Name="Lit" CornerRadius="6" Background="{StaticResource Raised}" Opacity="0"/>
             <Border x:Name="Row" CornerRadius="6" Padding="10,7,10,7" Background="Transparent" MinWidth="230">
               <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="24"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -168,7 +169,10 @@
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/></Trigger>
+            <Trigger Property="IsHighlighted" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Lit" Storyboard.TargetProperty="Opacity" To="1" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Lit" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="HasItems" Value="True"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Trigger>
@@ -203,8 +207,14 @@
             <Border x:Name="Ring" CornerRadius="16" BorderThickness="2" BorderBrush="{StaticResource Focus}" Opacity="0" IsHitTestVisible="False"/>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.1"/></Trigger>
-            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hover" Property="Opacity" Value="0.18"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.1" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.2" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.1" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="1"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -220,12 +230,15 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="Row" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="2" Padding="10,8">
-            <ContentPresenter VerticalAlignment="Center"/>
+          <Border x:Name="Row" CornerRadius="7" Background="Transparent" BorderBrush="Transparent" BorderThickness="2">
+            <Grid><Border x:Name="Hover" CornerRadius="5" Background="{StaticResource Glow}" Opacity="0" IsHitTestVisible="False"/><ContentPresenter VerticalAlignment="Center" Margin="10,8"/></Grid>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/></Trigger>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -241,11 +254,13 @@
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
           <Border x:Name="Outer" CornerRadius="7" BorderBrush="Transparent" BorderThickness="2" Background="Transparent">
-            <Border x:Name="Row" CornerRadius="5" Background="Transparent" Padding="11,5"><ContentPresenter VerticalAlignment="Center"/></Border>
+            <Grid><Border x:Name="Hover" CornerRadius="5" Background="{StaticResource Glow}" Opacity="0" IsHitTestVisible="False"/><ContentPresenter VerticalAlignment="Center" Margin="11,5"/></Grid>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Line}"/></Trigger>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource PrimaryFill}"/><Setter Property="Foreground" Value="{StaticResource OnPrimary}"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.09" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outer" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -260,13 +275,22 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="RadioButton">
-          <Border x:Name="Row" CornerRadius="10" BorderBrush="Transparent" BorderThickness="2" Background="Transparent" Padding="10,10,10,8">
-            <ContentPresenter/>
-          </Border>
+          <Grid Background="Transparent">
+            <Border x:Name="Hover" CornerRadius="10" Background="{StaticResource Glow}" Opacity="0" IsHitTestVisible="False"/>
+            <Border x:Name="Row" CornerRadius="10" BorderBrush="{StaticResource Ink}" BorderThickness="2" Background="{StaticResource Raised}" Opacity="0"/>
+            <Border x:Name="Focus" CornerRadius="10" BorderBrush="{StaticResource Focus}" BorderThickness="3" Opacity="0"/>
+            <ContentPresenter Margin="12,12,12,10"/>
+          </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/></Trigger>
-            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Ink}"/><Setter TargetName="Row" Property="Background" Value="{StaticResource Raised}"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Line}"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.07" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsChecked" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Row" Storyboard.TargetProperty="Opacity" To="1" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Row" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Opacity" Value="1"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -283,18 +307,17 @@
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <ContentPresenter VerticalAlignment="Center" Margin="0,5,16,5"/>
             <Border x:Name="Ring" Grid.Column="1" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent" Padding="1" VerticalAlignment="Center">
-              <Border x:Name="Rail" Width="38" Height="20" CornerRadius="10" Background="{StaticResource Track}" BorderBrush="{StaticResource Edge}" BorderThickness="1">
-                <Ellipse x:Name="Knob" Width="12" Height="12" Fill="{StaticResource Muted}" HorizontalAlignment="Left" Margin="3,0,3,0"/>
-              </Border>
+              <Grid Width="38" Height="20">
+                <Border CornerRadius="10" Background="{StaticResource Track}" BorderBrush="{StaticResource Edge}" BorderThickness="1"/>
+                <Border x:Name="On" CornerRadius="10" Background="{StaticResource PrimaryFill}" Opacity="0"/>
+                <Grid x:Name="Knob" Width="12" Height="12" HorizontalAlignment="Left" Margin="4,0,0,0">
+                  <Ellipse Fill="{StaticResource Muted}"/>
+                  <Ellipse x:Name="Dot" Fill="{StaticResource OnPrimary}" Opacity="0"/>
+                </Grid>
+              </Grid>
             </Border>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="Rail" Property="Background" Value="{StaticResource PrimaryFill}"/>
-              <Setter TargetName="Rail" Property="BorderBrush" Value="{StaticResource PrimaryFill}"/>
-              <Setter TargetName="Knob" Property="Fill" Value="{StaticResource OnPrimary}"/>
-              <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
-            </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -310,19 +333,20 @@
       <Setter.Value>
         <ControlTemplate TargetType="CheckBox">
           <Border x:Name="Outer" CornerRadius="9" BorderThickness="2" BorderBrush="Transparent">
-            <Border x:Name="Row" CornerRadius="7" Background="{StaticResource Raised}" Padding="10,5">
-              <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" Visibility="Collapsed"/>
+            <Grid>
+              <Border CornerRadius="7" Background="{StaticResource Raised}"/>
+              <Border x:Name="On" CornerRadius="7" Background="{StaticResource PrimaryFill}" Opacity="0"/>
+              <Border x:Name="Hover" CornerRadius="7" Background="{StaticResource Glow}" Opacity="0" IsHitTestVisible="False"/>
+              <StackPanel Orientation="Horizontal" Margin="10,5">
+                <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource Icons}" FontSize="11" VerticalAlignment="Center" Width="0" Opacity="0"/>
                 <ContentPresenter VerticalAlignment="Center"/>
               </StackPanel>
-            </Border>
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource Line}"/></Trigger>
-            <Trigger Property="IsChecked" Value="True">
-              <Setter TargetName="Row" Property="Background" Value="{StaticResource PrimaryFill}"/>
-              <Setter Property="Foreground" Value="{StaticResource OnPrimary}"/>
-              <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.09" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+              <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Outer" Property="BorderBrush" Value="{StaticResource Focus}"/></Trigger>
           </ControlTemplate.Triggers>

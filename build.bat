@@ -7,6 +7,6 @@ cd /d "%~dp0"
  /win32icon:app\icon.ico /resource:app\theme.xaml,theme.xaml ^
  /r:"%NET%\WPF\PresentationFramework.dll" /r:"%NET%\WPF\PresentationCore.dll" /r:"%NET%\WPF\WindowsBase.dll" ^
  /r:"%NET%\WPF\UIAutomationProvider.dll" /r:"%NET%\WPF\UIAutomationTypes.dll" ^
- /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:Microsoft.CSharp.dll app\MultiClaude.cs app\Island.cs app\Menus.cs app\Page.cs app\Looks.cs
+ /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xaml.dll /r:System.Web.Extensions.dll /r:System.Core.dll /r:Microsoft.CSharp.dll app\MultiClaude.cs app\Island.cs app\Menus.cs app\Page.cs app\Flow.cs app\Looks.cs
 if errorlevel 1 (pause & exit /b 1)
 echo MultiClaude.exe est pret.
