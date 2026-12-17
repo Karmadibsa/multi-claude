@@ -48,6 +48,10 @@ Pour mettre à jour, quitte Multi-Claude puis décompresse la nouvelle version p
 
 Les réglages permettent aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran et de le lancer au démarrage de Windows.
 
+### Reconnecter un compte Claude
+
+Seule la connexion du compte est remplacée. Ses réglages et ses sessions locales restent sur le PC, même si tu passes à un autre compte. Claude range les sessions par compte : celles de l'ancien peuvent donc ne plus s'afficher, mais leurs fichiers sont gardés. Les données web de l'ancien compte, comme ses brouillons, sont en revanche effacées. Les secrets enregistrés dans Claude, par exemple pour une extension, peuvent être à ressaisir.
+
 ### Styles
 
 Noir, blanc, ou verre : neutre, bleu, violet, rose ou vert.

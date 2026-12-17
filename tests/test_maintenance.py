@@ -2697,22 +2697,161 @@ assert started.wait(3)
             with self.subTest(remaining=remaining):
                 self.assertEqual(main._usage_remaining(100 - remaining), f"{color}{remaining:>3}%{main.RESET}")
 
-    def test_failed_claude_profile_replacement_restores_previous_data(self) -> None:
-        slot = self._data(engine.slot_candidates(engine.CLAUDE)[0], "fresh")
-        profile = self._data(self.profiles / "work", "original")
-        move_retry = engine._move_retry
+    def _claude_data(self, path: Path, login: str, account: str, *, user_data: bool = False) -> Path:
+        """Userdata with a fictitious login, plus the user's own files for an existing profile."""
+        files = {"Network/Cookies": login, "Local Storage/leveldb/1.ldb": login, "ant-did": login,
+                 "config.json": json.dumps({"oauth:tokenCacheV2": "djEw" + login, "lastKnownAccountUuid": account,
+                                            "locale": "fr-FR" if user_data else "en-US",
+                                            "secret": "djEw" + login, f"only-{login}": True})}
+        if user_data:
+            files |= {"claude-code-sessions/a/b/local_1.json": "session", "claude_desktop_config.json": "réglages",
+                      "local-agent-mode-sessions/a/1.json": "agent", "a-future-file.bin": "inconnu"}
+        self._data(path, login)
+        for name, text in files.items():
+            (path / name).parent.mkdir(parents=True, exist_ok=True)
+            (path / name).write_text(text, encoding="utf-8")
+        return path
 
-        def fail_final_move(src, dst):
-            if src.name == "fresh" and dst == profile:
-                raise PermissionError("blocked")
+    @staticmethod
+    def _tree(path: Path) -> dict[str, bytes]:
+        return {str(file.relative_to(path)): file.read_bytes() for file in path.rglob("*") if file.is_file()}
+
+    def _slot(self, account: str = "B") -> Path:
+        return self._claude_data(engine.slot_candidates(engine.CLAUDE)[0], "fresh", account)
+
+    def test_reconnecting_keeps_settings_and_local_sessions(self) -> None:
+        relocated = engine._relocated_userdata(self.profiles / "moved")
+        for name, target, account in (("same", self.profiles / "same", "A"), ("other", self.profiles / "other", "B"),
+                                      ("moved", relocated, "B")):
+            with self.subTest(name=name):
+                self._claude_data(target, "old", "A", user_data=True)
+                before, identity = self._tree(target), target.stat().st_ino
+                self._slot(account)
+                engine.adopt_default_into(name)
+                after = self._tree(target)
+                for file in ("claude-code-sessions/a/b/local_1.json", "claude_desktop_config.json",
+                             "local-agent-mode-sessions/a/1.json", "a-future-file.bin"):
+                    self.assertEqual(after[str(Path(file))], before[str(Path(file))])
+                for file in ("Local State", "Network/Cookies", "ant-did"):
+                    self.assertEqual(after[str(Path(file))], b"fresh")
+                self.assertEqual(after[str(Path("Local Storage/leveldb/1.ldb"))], b"old" if account == "A" else b"fresh")
+                config = json.loads(after["config.json"])
+                self.assertEqual(config, {"oauth:tokenCacheV2": "djEwfresh", "lastKnownAccountUuid": account,
+                                          "locale": "fr-FR", "secret": "djEwfresh", "only-old": True, "only-fresh": True})
+                self.assertEqual(target.stat().st_ino, identity)  # same folder, not a copy
+                self.assertFalse((target / engine._ADOPT_DIR).exists())
+                self.assertIsNone(engine.default_slot_dir())
+
+    def test_failed_reconnection_restores_the_profile_at_every_step(self) -> None:
+        move_retry, steps = engine._move_retry, 0
+        for error in (PermissionError, KeyboardInterrupt):
+            for fail_at in range(1, 50):
+                profile = self._claude_data(self.profiles / "work", "old", "A", user_data=True)
+                before = self._tree(profile)
+                self._slot()
+                calls = 0
+
+                def move(src, dst):
+                    nonlocal calls
+                    calls += 1
+                    if calls == fail_at:
+                        raise error("blocked")
+                    move_retry(src, dst)
+
+                with mock.patch.object(engine, "_move_retry", side_effect=move):
+                    try:
+                        engine.adopt_default_into("work")
+                    except error:
+                        self.assertEqual(self._tree(profile), before, fail_at)
+                        steps += 1
+                    else:
+                        break
+                engine._rmtree(self.profiles)
+                shutil.rmtree(engine.slot_candidates(engine.CLAUDE)[0], ignore_errors=True)
+            engine._rmtree(self.profiles)
+        self.assertGreater(steps, 12)
+
+    def test_crash_during_reconnection_is_repaired_at_restart_and_before_launch(self) -> None:
+        move_retry = engine._move_retry
+        for relocated in (False, True):
+            for recover in ("restart", "launch"):
+                for crash_at in range(1, 50):
+                    profile = self.profiles / "work"
+                    target = engine._relocated_userdata(profile) if relocated else profile
+                    self._claude_data(target, "old", "A", user_data=True)
+                    before = self._tree(target)
+                    self._slot()
+                    calls = 0
+
+                    def move(src, dst):
+                        nonlocal calls
+                        calls += 1
+                        if calls == crash_at:
+                            raise SystemExit
+                        move_retry(src, dst)
+
+                    # Nothing runs after a real crash, so disable the immediate rollback.
+                    with (mock.patch.object(engine, "_move_retry", side_effect=move),
+                          mock.patch.object(engine, "_recover_adoption")):
+                        try:
+                            engine.adopt_default_into("work")
+                        except SystemExit:
+                            pass
+                        else:
+                            break
+                    if recover == "restart":
+                        self.assertTrue(main._recover_interrupted())
+                    else:
+                        with mock.patch.object(engine.subprocess, "Popen"):
+                            engine.launch_profile("work", self.root / "claude.exe")
+                    with self.subTest(relocated=relocated, recover=recover, crash_at=crash_at):
+                        self.assertEqual(self._tree(target), before)
+                    engine._rmtree(self.profiles)
+                    shutil.rmtree(engine.slot_candidates(engine.CLAUDE)[0], ignore_errors=True)
+                self.assertGreater(crash_at, 6)
+                engine._rmtree(self.profiles)
+
+    def test_interrupted_recovery_can_run_again(self) -> None:
+        profile = self._claude_data(self.profiles / "work", "old", "A", user_data=True)
+        before = self._tree(profile)
+        self._slot()
+        move_retry, moved = engine._move_retry, []
+
+        def crash_on_last_move(src, dst):
+            if dst == profile / "config.json":
+                raise SystemExit
             move_retry(src, dst)
 
-        with (mock.patch.object(engine, "default_slot_dir", return_value=slot),
-              mock.patch.object(engine, "_move_retry", side_effect=fail_final_move)):
-            with self.assertRaisesRegex(PermissionError, "blocked"):
-                engine.adopt_default_into("work")
-        self.assertEqual((profile / "Local State").read_text(), "original")
-        self.assertEqual(list(self.root.glob(".mi-adopt-*")), [])
+        with (mock.patch.object(engine, "_recover_adoption"),
+              mock.patch.object(engine, "_move_retry", side_effect=crash_on_last_move), self.assertRaises(SystemExit)):
+            engine.adopt_default_into("work")
+
+        def stop_after_two(src, dst):
+            if len(moved) == 2:
+                raise PermissionError("locked")
+            moved.append(dst)
+            move_retry(src, dst)
+
+        with (mock.patch.object(engine, "_move_retry", side_effect=stop_after_two),
+              self.assertRaisesRegex(RuntimeError, "previous login is kept")):
+            engine.recover_adoptions()
+        engine.recover_adoptions()
+        self.assertEqual(self._tree(profile), before)
+
+    def test_unreadable_new_login_changes_nothing(self) -> None:
+        profile = self._claude_data(self.profiles / "work", "old", "A", user_data=True)
+        before = self._tree(profile)
+        (self._slot() / "config.json").write_text("{", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "Nothing was changed"):
+            engine.adopt_default_into("work")
+        self.assertEqual(self._tree(profile), before)
+
+    def test_launch_is_refused_while_a_sign_in_writes_the_profile(self) -> None:
+        (self.profiles / "work" / engine._ADOPT_DIR).mkdir(parents=True)
+        with (engine.claude_snapshot_lock(), mock.patch.object(engine.subprocess, "Popen") as popen,
+              self.assertRaisesRegex(RuntimeError, "in progress")):
+            engine.launch_profile("work", self.root / "claude.exe")
+        popen.assert_not_called()
 
     def test_shortcut_parser_accepts_a_profile_named_like_an_app_option(self) -> None:
         parse = runpy.run_path(str(engine.LAUNCHER))["_parse_args"]

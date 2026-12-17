@@ -2,6 +2,10 @@
 
 [Release instructions](.github/signpath/SETUP.md#publish-a-windows-release)
 
+## Multi-Claude, prochaine version
+
+- Reconnecter un compte Claude garde ses réglages et ses sessions locales : seule la connexion est remplacée. Un échec, une annulation ou une coupure remet le compte dans son état d'avant.
+
 ## Multi-Claude v3.0.0 — L'îlot
 
 - Un îlot toujours visible en haut de l'écran montre les quotas de 5 h et de 7 jours de chaque compte ouvert, et signale quand l'IA travaille.

@@ -1319,7 +1319,8 @@ def login_flow(name: str) -> bool:
     print(f"    • A blank {app.display} opens — you sign in with the account you want.")
     print(f"    • The tool grabs that session into '{name}' and puts your main one back.")
     if replacing:
-        print(f"\n  {YELLOW}A successful sign-in replaces the saved data in '{name}'.{RESET}")
+        print(f"\n  {YELLOW}A successful sign-in replaces the login saved in '{name}' and closes its window.{RESET}")
+        print(f"  {DIM}Its settings and local sessions stay in place.{RESET}")
     print(f"\n  {YELLOW}Don't close this script during the process.{RESET}"
           f" {DIM}To stop, use {RESET}{BOLD}q{RESET}{DIM} — it cancels cleanly and restores your session.{RESET}")
     choices = "[y/N]" if replacing else "[Y/n]"
@@ -1365,6 +1366,7 @@ def _sign_in_claude_snapshot(name: str, slot: Path) -> bool:
             slot = engine.default_slot_dir() or slot
             snap = usage.session_snapshot(slot)
             if snap["sessionKey"]:
+                engine.close_profile(name, wait=15)  # it may have been reopened meanwhile
                 engine.adopt_default_into(name)
                 adopted = True
             else:
@@ -1876,6 +1878,11 @@ def _recover_interrupted() -> bool:
         return True
     try:
         with engine.claude_snapshot_lock():
+            try:
+                engine.recover_adoptions()
+            except (OSError, RuntimeError) as e:
+                # That profile stays blocked at launch; the others remain usable.
+                pause(f"  {RED}Profile recovery failed: {e}{RESET}   [Enter] ")
             return _recover_claude_snapshot()
     except (OSError, RuntimeError) as e:
         pause(f"  {RED}Claude recovery unavailable. {e}{RESET}   [Enter] ")

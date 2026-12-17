@@ -674,8 +674,15 @@ def running_profiles() -> dict[str, list[int]]:
     return running_instances()[0]
 
 
-def close_profile(name: str) -> int:
-    return _kill_pids(running_profiles().get(name, []))
+def close_profile(name: str, *, wait: float = 0.0) -> int:
+    """Close a profile's window, optionally requiring its processes to exit."""
+    killed = _kill_pids(running_profiles().get(name, []))
+    deadline = time.monotonic() + wait
+    while wait > 0 and running_profiles().get(name):
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"'{name}' could not be closed.")
+        time.sleep(0.5)
+    return killed
 
 
 def close_instances(app: App, names: list[str] | None) -> int:
@@ -707,6 +714,10 @@ def launch_profile(name: str, exe: Path | None = None) -> None:
         raise RuntimeError(f"{_current.display} not found. Is the desktop app installed?")
     data_dir = _profile_path(name)
     data_dir.mkdir(parents=True, exist_ok=True)
+    if _current is CLAUDE:
+        if any((folder / _ADOPT_DIR).exists() for folder in (data_dir, _relocated_userdata(data_dir))):
+            with claude_snapshot_lock():  # refuses while a sign-in is writing this profile
+                _recover_profile(data_dir)
     env = profile_env(name)
     if _current is CODEX:
         cli = exe.parent / "resources" / "codex.exe"
@@ -795,6 +806,8 @@ def _write_atomic(path: Path, data: bytes, *, mtime_ns: int | None = None) -> No
     try:
         with temporary:
             temporary.write(data)
+            temporary.flush()
+            os.fsync(temporary.fileno())
         if mtime_ns is not None:
             os.utime(pending, ns=(mtime_ns, mtime_ns))
         pending.replace(path)
@@ -1170,9 +1183,13 @@ def _is_live_userdata(path: Path) -> bool:
     return any((path / marker).exists() for marker in _USERDATA_MARKERS)
 
 
-def claude_profile_userdata(profile: Path) -> Path:
+def _relocated_userdata(profile: Path) -> Path:
     family = (CLAUDE.package_prefix + CLAUDE.publisher_hash).lower()
-    relocated = profile / ".localappdata" / "Claude-Data" / family
+    return profile / ".localappdata" / "Claude-Data" / family
+
+
+def claude_profile_userdata(profile: Path) -> Path:
+    relocated = _relocated_userdata(profile)
     return relocated if _is_live_userdata(relocated) else profile
 
 
@@ -1408,9 +1425,67 @@ def discard_backup() -> None:
         _rmtree(backup)
 
 
+# A successful sign-in replaces only what identifies the account. Anything not listed here,
+# including files added by future app versions, belongs to the user and stays in the profile.
+_LOGIN_ENTRIES = frozenset({
+    "Local State",  # holds the key that decrypts the cookies and tokens below
+    "Network", "Cookies", "Cookies-journal", "Cookies-wal",
+    "config.json",  # merged, see _merged_config
+    "ant-did", "ant-device-registry.json",
+})
+# Web data of the signed-in account. Kept when the same account signs in again.
+_ACCOUNT_WEB_ENTRIES = frozenset({
+    "Local Storage", "Session Storage", "IndexedDB", "WebStorage", "Service Worker", "databases",
+    "File System", "blob_storage", "shared_proto_db", "Shared Dictionary",
+    "DIPS", "DIPS-wal", "DIPS-shm", "Cache", "Code Cache", "fcache", "plan-usage-history.json",
+})
+_ACCOUNT_CONFIG_KEYS = frozenset({
+    "lastKnownAccountUuid", "lastActiveOrgUuid", "nonHardwareKey", "bootSideSessions", "sshTransportFlagLastAnswer",
+})
+_ADOPT_DIR = ".mi-adopt"
+_ADOPT_JOURNAL = "journal.json"
+
+
+def _read_config(folder: Path) -> dict | None:
+    try:
+        config = json.loads((folder / "config.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    return config if isinstance(config, dict) else None
+
+
+def _has_encrypted_value(value: object) -> bool:
+    """Chromium's v10/v11 prefix in base64: unreadable once Local State changes."""
+    if isinstance(value, str):
+        return value.startswith(("djEw", "djEx"))
+    if isinstance(value, dict):
+        return any(map(_has_encrypted_value, value.values()))
+    return isinstance(value, list) and any(map(_has_encrypted_value, value))
+
+
+def _merged_config(old: dict, fresh: dict) -> dict:
+    """The profile's settings with the new login."""
+    def account(key: str, value: object) -> bool:
+        return key.startswith("oauth:") or key in _ACCOUNT_CONFIG_KEYS or _has_encrypted_value(value)
+
+    merged = {key: value for key, value in old.items() if not account(key, value)}
+    for key, value in fresh.items():
+        if account(key, value) or key not in merged:
+            merged[key] = value
+    return merged
+
+
+def _adoption_target(profile: Path) -> Path:
+    target = claude_profile_userdata(profile)
+    if target != profile and not target.resolve().is_relative_to(profile.resolve()):
+        raise RuntimeError(f"Claude data of '{profile.name}' is outside its profile folder.")
+    return target
+
+
 def adopt_default_into(name: str) -> None:
-    """Move the default slot's signed-in state into profile `name`,
-    replacing whatever the profile held before."""
+    """Move the default slot's login into profile `name`, keeping the profile's
+    settings, local sessions and other files. Any failure puts the profile back as
+    it was; `recover_adoptions` does the same after a crash."""
     slot = default_slot_dir()
     if slot is None or not slot.is_dir():
         raise RuntimeError("No default-slot state to adopt.")
@@ -1420,25 +1495,88 @@ def adopt_default_into(name: str) -> None:
         _move_retry(slot, profile)
         return
 
-    # Stage on the destination volume so the final moves cannot leave a partial copy.
-    staging = Path(tempfile.mkdtemp(prefix=".mi-adopt-", dir=PROFILES_DIR.resolve().parent))
+    _recover_profile(profile)
+    target = _adoption_target(profile)
+    # Inside the target, every swap below is a rename on one volume.
+    staging = target / _ADOPT_DIR
     fresh, previous = staging / "fresh", staging / "previous"
     try:
+        previous.mkdir(parents=True)
         _move_retry(slot, fresh)
+        replaced = set(_LOGIN_ENTRIES)
+        old_config, new_config = _read_config(target), _read_config(fresh)
+        if new_config is None:
+            raise RuntimeError("The new login has no readable config.json. Nothing was changed.")
+        if old_config is not None:
+            account = new_config.get("lastKnownAccountUuid")
+            if not account or account != old_config.get("lastKnownAccountUuid"):
+                replaced |= _ACCOUNT_WEB_ENTRIES
+            _write_atomic(fresh / "config.json",
+                          json.dumps(_merged_config(old_config, new_config), ensure_ascii=False, indent=2).encode("utf-8"))
+        else:
+            replaced |= _ACCOUNT_WEB_ENTRIES
+        present = {entry.name for entry in target.iterdir()} - {_ADOPT_DIR}
+        removed = sorted(present & replaced)
+        installed = sorted(entry.name for entry in fresh.iterdir()
+                           if entry.name in replaced or entry.name not in present)
+        _write_atomic(staging / _ADOPT_JOURNAL,
+                      json.dumps({"removed": removed, "installed": installed}).encode("utf-8"))
+        for entry in removed:
+            _move_retry(target / entry, previous / entry)
+        for entry in installed:
+            _move_retry(fresh / entry, target / entry)
+        (staging / _ADOPT_JOURNAL).unlink()  # from here on, the new login is the one kept
+    except BaseException:
+        _recover_adoption(target)
+        raise
+    try:
+        _rmtree_retry(staging)
+    except OSError:
+        pass  # the login is in place; the next recovery removes the leftovers
+
+
+def _recover_adoption(target: Path) -> None:
+    """Undo an unfinished login swap. Safe to repeat if it is itself interrupted."""
+    staging = target / _ADOPT_DIR
+    if not staging.is_dir():
+        return
+    journal = staging / _ADOPT_JOURNAL
+    if journal.is_file():
         try:
-            _move_retry(profile, previous)
-            _move_retry(fresh, profile)
-        except (OSError, KeyboardInterrupt):
-            if previous.exists():
-                try:
-                    _move_retry(previous, profile)
-                except OSError as exc:
-                    raise RuntimeError(f"Could not restore '{name}'. Its previous data is at {previous}.") from exc
-            raise
-        _rmtree_retry(previous)
-    finally:
-        if not previous.exists():
-            _rmtree_retry(staging)
+            data = json.loads(journal.read_text(encoding="utf-8"))
+            removed, installed = set(data["removed"]), set(data["installed"])
+            if not all(isinstance(entry, str) and Path(entry).name == entry for entry in removed | installed):
+                raise ValueError("invalid entry")
+            for entry in sorted(removed | installed):
+                current, saved = target / entry, staging / "previous" / entry
+                if saved.exists():
+                    _remove_entry(current)
+                    _move_retry(saved, current)
+                elif entry not in removed:
+                    _remove_entry(current)
+            journal.unlink()
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError(f"Could not restore '{target}'. Its previous login is kept in {staging}.") from exc
+    _rmtree_retry(staging)
+
+
+def _remove_entry(path: Path) -> None:
+    if path.is_dir():
+        _rmtree_retry(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _recover_profile(profile: Path) -> None:
+    # Mid-swap, neither location may look like live data, so check both.
+    for target in (profile, _relocated_userdata(profile)):
+        _recover_adoption(target)
+
+
+def recover_adoptions() -> None:
+    """Restore every profile whose login swap was interrupted. Needs claude_snapshot_lock."""
+    for profile in list_profiles():
+        _recover_profile(profile)
 
 
 # --- Desktop shortcuts ---------------------------------------------------- #
