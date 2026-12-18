@@ -903,7 +903,7 @@ namespace MultiClaude
             string fill = detailed ? "" : mood;
             Tint(tone, fill == "" ? tone.Color : Shade(fill), fill == "Needs" ? (Look.Now.Light ? 0.24 : 0.42) : fill == "Works" ? 0.3 : 0);
             string edge = flags.Count > 0 ? Severity(flags.OrderBy(f => Array.IndexOf(order, Ui.Str(f, "kind"))).First())
-                        : mood == "Needs" || (detailed && mood == "Works") ? mood : "";
+                        : mood == "Needs" ? mood : "";  // le travail en cours s'écrit dans la carte : pas de bordure verte
             Tint(rim, edge == "" ? rim.Color : Shade(edge), edge == "" ? 0 : 1);
         }
 
