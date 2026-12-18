@@ -1788,15 +1788,19 @@ namespace MultiClaude
             Rest();
         }
 
-        // Le compte dont la fenêtre a le focus est mis en avant.
+        // Le compte dont la fenêtre a le focus est mis en avant. Sans fenêtre IA visible au premier plan
+        // (bureau, autre application, fenêtre réduite), plus aucun compte n'est mis en avant.
         void WatchForeground()
         {
             if (!ready) return;
+            var window = Native.GetForegroundWindow();
             int pid;
-            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
-            if (pid == foreground || pid == 0 || pid == Self) return;  // nos menus : garder le dernier compte
-            string key;
-            if (!owners.TryGetValue(pid, out key) && IsClient(pid))
+            Native.GetWindowThreadProcessId(window, out pid);
+            if (pid == Self) return;  // nos menus : garder le dernier compte
+            if (window == IntPtr.Zero || !Native.IsWindowVisible(window) || Native.IsIconic(window)) pid = 0;
+            if (pid == foreground) return;
+            string key = null;
+            if (pid != 0 && !owners.TryGetValue(pid, out key) && IsClient(pid))
             {
                 if (pid != asked) { asked = pid; shell.Engine.Send("do", "scan"); }  // fenêtre tout juste ouverte
                 return;

@@ -375,8 +375,8 @@ namespace MultiClaude
 
         delegate bool Each(IntPtr hWnd, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
-        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
-        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int command);
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, int relation);
