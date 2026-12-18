@@ -117,7 +117,8 @@ namespace MultiClaude
 
         public static Brush Level(int left)
         {
-            return Brush(left < 20 ? "Empty" : left <= 50 ? "Low" : "Plenty");
+            // Vert, puis jaune sous 20 %, orange sous 10 %, rouge sous 5 %, rouge foncé sous 2 %.
+            return Brush(left < 2 ? "Dead" : left < 5 ? "Empty" : left < 10 ? "Warn" : left < 20 ? "Low" : "Plenty");
         }
 
         public static TextBlock Text(string text, double size, string brush = "Ink", bool strong = false)
@@ -575,7 +576,13 @@ namespace MultiClaude
 
             var status = Ui.Map(state["status"]);
             int id = Ui.Int(status, "id");
-            foreach (var alert in Ui.List(Alerts, "events").Where(a => Ui.Int(a, "id") > rung)) { held.Add(alert); rung = Ui.Int(alert, "id"); }
+            foreach (var alert in Ui.List(Alerts, "events").Where(a => Ui.Int(a, "id") > rung))
+            {
+                held.Add(alert);
+                rung = Ui.Int(alert, "id");
+                // L'alerte reste aussi sur la carte du compte jusqu'à ce qu'on la regarde : une notification manquée n'est pas perdue.
+                if (!(KeyOf(alert) == Bar.Active && (Ui.Str(alert, "kind") == "waiting" || Ui.Str(alert, "text").EndsWith(" a terminé")))) Bar.Flag(alert);
+            }
             News();
             Ring();
             if (id != said) { said = id; Say(Ui.Str(status, "text"), Ui.Str(status, "level")); }

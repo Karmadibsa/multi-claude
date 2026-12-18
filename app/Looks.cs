@@ -30,7 +30,7 @@ namespace MultiClaude
         // Sur du verre, le fond varie : textes et niveaux plus clairs, pour rester lisibles devant une page blanche.
         static Look Glass(string key, string label, byte r, byte g, byte b, string surface)
         {
-            var look = Make(key, label, "Ink=#FFFFFF Muted=#E2E2E8 Track=#48FFFFFF Edge=#66FFFFFF Spot=#14FFFFFF Plenty=#8DF5B0 Low=#FFE08A Empty=#FFCBC4 " + surface);
+            var look = Make(key, label, "Ink=#FFFFFF Muted=#E2E2E8 Track=#48FFFFFF Edge=#66FFFFFF Spot=#14FFFFFF Plenty=#8DF5B0 Low=#FFE66B Warn=#FFB060 Empty=#FF7A70 Dead=#E0303A " + surface);
             look.Tint = Color.FromRgb(r, g, b);
             return look;
         }
@@ -39,7 +39,7 @@ namespace MultiClaude
         {
             Make("black", "Noir", ""),
             Make("white", "Blanc", "Ground=#FFFFFF Surface=#FFFFFF Raised=#ECECEF Spot=#E9E9ED Line=#DCDCE0 Track=#D6D6DB Edge=#A5A5AD Ink=#1B1B1E Muted=#5A5A62 "
-                 + "Focus=#1B1B1E PrimaryFill=#1B1B1E OnPrimary=#FFFFFF Glow=#000000 Needs=#F07800 Works=#1F9D55 Plenty=#126B33 Low=#8F5600 Empty=#C42B1C", true),
+                 + "Focus=#1B1B1E PrimaryFill=#1B1B1E OnPrimary=#FFFFFF Glow=#000000 Needs=#F07800 Works=#1F9D55 Plenty=#14803C Low=#B98900 Warn=#E06A00 Empty=#D3261A Dead=#7E0A12", true),
             Glass("glass", "Verre", 22, 23, 27, "Surface=#1C1D20 Raised=#33353A Line=#3D3F45"),
             Glass("blue", "Verre bleu", 8, 26, 58, "Surface=#131C2C Raised=#25344D Line=#324563"),
             Glass("violet", "Verre violet", 34, 16, 58, "Surface=#1E172C Raised=#372B4E Line=#483A63"),
@@ -67,7 +67,7 @@ namespace MultiClaude
             string theme;
             using (var reader = new StreamReader(typeof(Look).Assembly.GetManifestResourceStream("theme.xaml"))) theme = reader.ReadToEnd();
             var colors = new Dictionary<string, string>(Now.colors);
-            if (Now.Tint != null && Depth.Now.Clear) { colors["Plenty"] = "#B8FFD0"; colors["Low"] = "#FFEBAE"; colors["Empty"] = "#FFD9D4"; colors["Muted"] = "#FFFFFF"; }
+            if (Now.Tint != null && Depth.Now.Clear) { colors["Plenty"] = "#B8FFD0"; colors["Low"] = "#FFEF94"; colors["Warn"] = "#FFC58A"; colors["Empty"] = "#FF958C"; colors["Dead"] = "#F04850"; colors["Muted"] = "#FFFFFF"; }
             foreach (var color in colors)
                 theme = Regex.Replace(theme, "(<SolidColorBrush x:Key=\"" + color.Key + "\" Color=\")[^\"]+", "${1}" + color.Value);
             // Les durées du thème sont des noms : elles suivent les réglages d'animation.

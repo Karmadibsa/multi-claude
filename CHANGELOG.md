@@ -4,7 +4,9 @@
 
 ## Multi-Claude, prochaine version
 
-- Au survol d'un compte, un petit panneau sort de l'îlot : chaque quota avec sa jauge, sa remise à zéro et le rythme actuel. Il remplace l'infobulle Windows et s'ouvre aussi au clavier.
+- Au survol d'un compte, sa carte s'agrandit et l'îlot descend sous elle seulement, en rebondissant : chaque quota avec sa jauge, sa remise à zéro et le rythme actuel. Elle remplace l'infobulle Windows et s'ouvre aussi au clavier.
+- Une alerte reste en pastille sur la carte de son compte jusqu'à ce qu'on la regarde ; son texte s'affiche dans le détail.
+- Jauges plus parlantes : vert, jaune sous 20 %, orange sous 10 %, rouge sous 5 %, rouge foncé sous 2 %.
 - Nouvelle rubrique « Historique » : ce qui restait sur chaque quota, sur 24 heures ou 7 jours, avec export CSV. Gardé 30 jours sur ce PC.
 - L'infobulle d'un compte annonce à quelle heure il serait vide au rythme actuel, ou qu'il tiendra jusqu'à la remise à zéro.
 

@@ -18,8 +18,10 @@
   <SolidColorBrush x:Key="Codex" Color="#8AB0FF"/>
   <SolidColorBrush x:Key="Antigravity" Color="#7CCDC4"/>
   <SolidColorBrush x:Key="Plenty" Color="#4ADE80"/>
-  <SolidColorBrush x:Key="Low" Color="#FFC53D"/>
-  <SolidColorBrush x:Key="Empty" Color="#FF7161"/>
+  <SolidColorBrush x:Key="Low" Color="#FFD43B"/>
+  <SolidColorBrush x:Key="Warn" Color="#FF8A2B"/>
+  <SolidColorBrush x:Key="Empty" Color="#FF4B42"/>
+  <SolidColorBrush x:Key="Dead" Color="#B5121B"/>
   <!-- Fond d'un compte selon son état ; il reste discret derrière les chiffres. -->
   <SolidColorBrush x:Key="Needs" Color="#FF8A1F"/>
   <SolidColorBrush x:Key="Works" Color="#2FBF68"/>
