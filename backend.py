@@ -55,6 +55,7 @@ import activity  # noqa: E402
 import alerts  # noqa: E402
 import diagnostic  # noqa: E402
 import history  # noqa: E402
+import relaunch  # noqa: E402
 import engine  # noqa: E402
 import main as manager  # noqa: E402
 import usage  # noqa: E402
@@ -155,6 +156,10 @@ class Backend:
         self.options_file = engine.RUNTIME_DIR / "options.json"
         self.close_hidden = self.load_options().get("close_hidden", True) is not False
         self.hidden_since: dict[Key, float] = {}
+        self.offer_relaunch = self.load_options().get("offer_relaunch", True) is not False
+        self.updates = relaunch.Relaunch()  # comptes ouverts avant une mise à jour de Claude ou Codex
+        self.checking_update: set[str] = set()
+        self.baseline: set[str] = set()  # applications dont l'exécutable installé a déjà été lu une fois
         self.shown: set[int] = set()
         self.fetching = False
         self.saving = False  # l'îlot demande le mode économie (batterie, économie d'énergie ou choix de l'utilisateur)
@@ -376,6 +381,13 @@ class Backend:
         except OSError:
             pass
 
+    def set_offer_relaunch(self, on: bool) -> None:
+        self.offer_relaunch = on
+        try:
+            engine._write_atomic(self.options_file, json.dumps({**self.load_options(), "offer_relaunch": on}).encode("utf-8"))
+        except OSError:
+            pass
+
     def reap(self, shown: set[int], now: float) -> None:
         """Un compte dont on a fermé la fenêtre peut rester ouvert, caché dans la zone de notification.
         Sans fenêtre et sans session au travail ni en attente depuis HIDDEN_SECONDS, il est fermé pour de bon :
@@ -470,7 +482,7 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "offer_relaunch": self.offer_relaunch, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
@@ -537,6 +549,7 @@ class Backend:
             self.status = {"text": data[0], "level": data[1], "id": self.status["id"] + 1}
         elif kind == "scanned":
             self.running, self.codex_main, self.interrupted = data
+            self.track_updates()
         elif kind == "icons":
             self.icons = data[0]
         elif kind == "work":
@@ -583,6 +596,8 @@ class Backend:
             self.set_saving(order.get("value") is True)
         elif kind == "close_hidden":
             self.set_close_hidden(order.get("value") is True)
+        elif kind == "offer_relaunch":
+            self.set_offer_relaunch(order.get("value") is True)
         elif kind == "history" and order.get("set") == "clear":
             self.history.clear()
             self.say("Historique effacé", "ok")
@@ -594,11 +609,11 @@ class Backend:
             self.install_update()
         elif kind == "menu":
             self.console(str(HERE / "main.py"))
-        elif app_key in engine.APPS and kind in ("open", "close", "login", "new"):
+        elif app_key in engine.APPS and kind in ("open", "close", "restart", "login", "new"):
             getattr(self, f"do_{kind}")(app_key, name)
-        elif app_key == AGY[0] and kind in ("open", "close"):
-            threading.Thread(target=self.open_antigravity if kind == "open" else self.close_antigravity,
-                             daemon=True).start()
+        elif app_key == AGY[0] and kind in ("open", "close", "restart"):
+            threading.Thread(target={"open": self.open_antigravity, "close": self.close_antigravity,
+                                     "restart": self.restart_antigravity}[kind], daemon=True).start()
         elif app_key in DISPLAY and kind == "rename":
             self.rename((app_key, name), str(order.get("label") or ""))
 
@@ -661,7 +676,7 @@ class Backend:
         else:
             self.say(f"{label} est ouvert", "ok")
 
-    def close_antigravity(self) -> None:
+    def close_antigravity(self, then=None) -> bool:
         """Demande la fermeture comme un clic sur la croix : Antigravity peut proposer d'enregistrer."""
         label = self.label(AGY)
         self.say(f"Fermeture de {label}…")
@@ -670,9 +685,22 @@ class Backend:
         for _ in range(16):
             time.sleep(0.5)
             if not self.agy.pids:
-                self.say(f"{label} est fermé", "ok")
-                return
+                if then is None:
+                    self.say(f"{label} est fermé", "ok")
+                return True
         self.say(f"{label} est encore ouvert : regarde s'il pose une question.", "error")
+        return False
+
+    def restart_antigravity(self) -> None:
+        """Ferme sa seule instance, attend qu'elle ait disparu, la rouvre. Une session au travail demande confirmation."""
+        label = self.label(AGY)
+        if not self.opened(AGY):
+            self.say(f"{label} n'est pas ouvert.", "error")
+            return
+        if not self.confirm_busy(AGY, label):
+            self.say("Annulé")
+        elif self.close_antigravity(then="restart"):
+            self.open_antigravity()
 
     def run_action(self, app_key: str, doing: str, work) -> None:
         self.say(doing)
@@ -696,18 +724,84 @@ class Backend:
         answered.wait()
         return answer[0]
 
+    def launch(self, app_key: str, name: str | None, confirm=None) -> bool:
+        """Ouvre un compte du moteur, dans l'application courante. Faux si l'utilisateur a annulé."""
+        if name is None:
+            engine.launch_main()
+        elif not engine.launch_account(name, confirm_restart=confirm or (lambda _pids: self.ask(
+                app_key, name, "La fenêtre Codex principale va redémarrer avec ce compte.", "Redémarrer"))):
+            return False
+        return True
+
     def do_open(self, app_key: str, name: str | None) -> None:
         label = self.label((app_key, name))
+        self.run_action(app_key, f"Ouverture de {label}…",
+                        lambda: f"{label} est ouvert" if self.launch(app_key, name) else "Annulé")
+
+    def confirm_busy(self, key: Key, label: str) -> bool:
+        """Redémarrer arrête les sessions : si l'une travaille ou attend une réponse, demander d'abord."""
+        counts = self.working(key)
+        if not counts["busy"] and not counts["waiting"]:
+            return True
+        return self.ask(key[0], key[1], f"{label} a une session au travail ou qui attend une réponse. "
+                                        "Le redémarrer l'arrête.", "Redémarrer")
+
+    def do_restart(self, app_key: str, name: str | None) -> None:
+        """Ferme le compte, attend ses processus, le rouvre avec le même profil. Les autres comptes ne bougent pas."""
+        key, label = (app_key, name), self.label((app_key, name))
 
         def work() -> str:
-            if name is None:
-                engine.launch_main()
-            elif not engine.launch_account(name, confirm_restart=lambda _pids: self.ask(
-                    app_key, name, "La fenêtre Codex principale va redémarrer avec ce compte.", "Redémarrer")):
+            if not self.opened(key):
+                return f"{label} n'est pas ouvert."
+            if not self.confirm_busy(key, label):
                 return "Annulé"
-            return f"{label} est ouvert"
+            engine.restart_instance(engine.APPS[app_key], None if name is None else [name],
+                                    lambda: self.launch(app_key, name, lambda _pids: True))
+            self.next_scan = 0.0
+            return f"{label} a redémarré"
 
-        self.run_action(app_key, f"Ouverture de {label}…", work)
+        self.run_action(app_key, f"Redémarrage de {label}…", work)
+
+    # --- Après une mise à jour de Claude ou Codex --- #
+    def track_updates(self) -> None:
+        """Retient les comptes ouverts ; un compte qui disparaît fait vérifier si l'application vient d'être mise à jour."""
+        now = time.monotonic()
+        for app in engine.APPS.values():
+            self.updates.seen(app.key, {key[1] for key in self.running if key[0] == app.key}, now)
+            if self.offer_relaunch and app.key not in self.checking_update and (
+                    self.updates.pending(app.key) or app.key not in self.baseline):
+                self.checking_update.add(app.key)
+                threading.Thread(target=self.look_for_update, args=(app,), daemon=True).start()
+
+    def look_for_update(self, app: engine.App) -> None:
+        try:
+            exe = engine.find_app_exe(refresh=True, app=app)
+            self.baseline.add(app.key)
+            names = self.updates.changed(app.key, str(exe) if exe else None, time.monotonic())
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            names = []
+        finally:
+            self.checking_update.discard(app.key)
+        if names:
+            self.offer(app, names)
+
+    def offer(self, app: engine.App, names: list) -> None:
+        """Propose de rouvrir les comptes qui étaient ouverts. Refuser, ou ne pas répondre, ne change rien."""
+        labels = ", ".join(self.label((app.key, name)) for name in names)
+        while self.question is not None:
+            time.sleep(1)
+        if not self.ask(app.key, "", f"{app.display} a été mis à jour et s'est fermé. Rouvrir {labels} ?", "Rouvrir"):
+            return
+
+        def work() -> str:
+            reopened = []
+            for name in names:
+                if self.launch(app.key, name, lambda _pids: True):
+                    reopened.append(self.label((app.key, name)))
+            self.next_scan = 0.0
+            return "Rouvert : " + ", ".join(reopened) if reopened else "Annulé"
+
+        self.run_action(app.key, f"Réouverture de {labels}…", work)
 
     def do_close(self, app_key: str, name: str | None) -> None:
         label = self.label((app_key, name))

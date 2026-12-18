@@ -104,6 +104,7 @@ namespace MultiClaude
             var items = new List<Control> { Quick(), Title(label) };
             if (named && Ui.Flag(account, "signed_out")) items.Add(Item("Se connecter…", () => shell.Do("login", account)));
             else items.Add(Item(running ? "Afficher" : "Ouvrir", () => shell.Show(key)));
+            if (running) items.Add(Item("Redémarrer", () => shell.Do("restart", account)));  // une session au travail : le moteur demande d'abord
             if (running) items.Add(Item("Fermer…", () => AskClose(account)));
             items.Add(Item("Renommer…", () => Rename(account)));
             var alerts = shell.Alerts;

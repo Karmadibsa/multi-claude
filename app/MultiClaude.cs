@@ -605,6 +605,7 @@ namespace MultiClaude
         public Dictionary<string, object> Diagnostic { get { return last != null && last.ContainsKey("diagnostic") ? Ui.Map(last["diagnostic"]) : null; } }
         public bool Diagnosing { get { return Ui.Flag(last, "diagnosing"); } }
         public string HistoryFile { get { return Ui.Str(last, "history"); } }
+        public bool OfferRelaunch { get { return last == null || Ui.Flag(last, "offer_relaunch"); } }
         public bool CloseHidden { get { return last == null || Ui.Flag(last, "close_hidden"); } }
         public string Version { get { return Ui.Str(last, "version"); } }
         public bool Interrupted { get { return Ui.Flag(last, "interrupted"); } }

@@ -120,10 +120,10 @@ UPSTREAM_REPO = "Zoltak-Dev/ai-multi-instance"
 UPSTREAM_VERSION = "2.1.0"
 # What makes a Git checkout outdated. "app" is compared as a whole folder.
 _SOURCE_UPDATE_FILES = {"main.py", "engine.py", "usage.py", "launcher.pyw", "afk.py",
-                        "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "build.bat", "app"}
+                        "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "relaunch.py", "build.bat", "app"}
 # Release ZIP updates.
 _ZIP_ROOT = "Multi-Claude/"
-_ZIP_REQUIRED = ("MultiClaude.exe", "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "engine.py", "usage.py",
+_ZIP_REQUIRED = ("MultiClaude.exe", "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "relaunch.py", "engine.py", "usage.py",
                  "main.py", "afk.py", "launcher.pyw")
 _USER_DIRS = ("ClaudeProfiles", "CodexProfiles", "data")
 _BACKUP_DIRNAME = "previous-version"
@@ -850,14 +850,43 @@ def close_profile(name: str, *, wait: float = 0.0) -> int:
     return killed
 
 
-def close_instances(app: App, names: list[str] | None) -> int:
+def _instance_pids(app: App, names: list[str] | None) -> list[int]:
+    """Processus de l'instance principale (names=None) ou des profils nommés, Codex partagé compris."""
     profiles, main = running_instances(app)
     if names is None:
-        return _kill_pids(main)
+        return list(main)
     pids = [pid for name in names for pid in profiles.get(name, [])]
     if main and app is CODEX and main_codex_profile(PROJECT_DIR / app.profiles_dirname) in names:
         pids.extend(main)
-    return _kill_pids(pids)
+    return pids
+
+
+def close_instances(app: App, names: list[str] | None) -> int:
+    return _kill_pids(_instance_pids(app, names))
+
+
+def wait_instances(app: App, names: list[str] | None, *, running: bool, wait: float = 20.0,
+                   poll: float = 0.5) -> bool:
+    """Attend que l'instance ait disparu (running=False) ou soit apparue (running=True)."""
+    deadline = time.monotonic() + wait
+    while True:
+        if bool(_instance_pids(app, names)) == running:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll)
+
+
+def restart_instance(app: App, names: list[str] | None, launch: Callable[[], object], *,
+                     wait: float = 20.0, poll: float = 0.5) -> None:
+    """Ferme l'instance, attend que ses processus soient partis, la rouvre puis vérifie qu'elle tourne.
+    `launch` ouvre le même profil. Rien n'est rouvert si la fermeture n'a pas abouti : pas de doublon."""
+    close_instances(app, names)
+    if not wait_instances(app, names, running=False, wait=wait, poll=poll):
+        raise RuntimeError("Le compte n'a pas pu être fermé : il est resté ouvert.")
+    launch()
+    if not wait_instances(app, names, running=True, wait=wait, poll=poll):
+        raise RuntimeError("Le compte a été fermé mais ne s'est pas rouvert : ouvre-le à la main.")
 
 
 def profile_env(name: str) -> dict[str, str]:
