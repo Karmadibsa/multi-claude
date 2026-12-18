@@ -105,6 +105,10 @@ L'îlot annonce une nouvelle version une fois, puis la garde en haut du menu. Ri
 
 Une copie clonée avec Git est prévenue aussi, mais se met à jour avec `git pull` puis `build.bat`.
 
+### Diagnostic
+
+*Réglages > Aide > Diagnostic* montre les versions (Multi-Claude, Windows, Python, applications), ce qui est installé ou ouvert, le nombre de comptes, le dernier relevé et la cause probable des erreurs, l'état du moteur et la taille des fichiers de données. **Exporter le rapport** l'affiche d'abord, puis l'enregistre en JSON ou le copie. Les noms de comptes deviennent *Compte 1, 2…*, et les e-mails, le dossier personnel (`%USERPROFILE%`), les jetons, cookies et identifiants de session sont masqués. Rien n'est envoyé : le rapport ne quitte ce PC que si tu le joins toi-même. Limite : l'expurgation repose sur des motifs connus, relis l'aperçu avant de partager.
+
 ### Signaler un problème
 
 Clic droit sur l'îlot, **Signaler un problème** : décris ce qui s'est passé, et la page GitHub s'ouvre déjà remplie. Rien n'est envoyé avant que tu valides sur GitHub. Les infos techniques jointes (version, Windows, style, nombre de comptes, dernière erreur) sont affichées avant, sans nom de compte, et tu peux les retirer. Le message est public et demande un compte GitHub.
@@ -142,6 +146,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
 | `alerts.py` | Décide quand prévenir |
 | `history.py` | Historique des quotas et estimation du temps restant |
+| `diagnostic.py` | Diagnostic local et rapport expurgé (noms, e-mails, chemins, jetons) |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
 Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :

@@ -108,7 +108,7 @@ namespace MultiClaude
         {
             if (tab == "Alertes") return (shell.Alerts != null).ToString();
             if (tab == "Historique") return Seen(shell.HistoryFile) + string.Join(",", shell.Accounts().Select(a => Ui.Str(a, "label")).ToArray());
-            if (tab == "Aide") return shell.Version + Ui.Str(shell.Update, "version") + Ui.Str(shell.Update, "step");
+            if (tab == "Aide") return shell.Version + Ui.Str(shell.Update, "version") + Ui.Str(shell.Update, "step") + shell.Diagnosing + Ui.Str(shell.Diagnostic, "text").Length;
             if (tab != "Comptes") return "";
             return string.Join("\n", shell.Accounts().Select(a => Shell.KeyOf(a) + Ui.Str(a, "label") + Ui.Flag(a, "running") + Ui.Flag(a, "signed_out") + Ui.Str(a, "icon")).ToArray());
         }
@@ -453,8 +453,8 @@ namespace MultiClaude
         bool facts = true;
 
         // La ligne de version change sur place : un texte en cours de saisie ne bouge pas.
-        TextBlock release, releaseNote;
-        Button check, install;
+        TextBlock release, releaseNote, diagLines, shownFacts;
+        Button check, install, diagExport, diagRefresh;
 
         void News()
         {
@@ -476,6 +476,17 @@ namespace MultiClaude
             check.Content = next == "" ? "Vérifier" : "Nouveautés";
             AutomationProperties.SetName(check, next == "" ? "Vérifier les mises à jour" : "Voir les nouveautés");
             check.Visibility = next != "" && !auto ? Visibility.Collapsed : Visibility.Visible;
+            if (diagLines != null) Diag();
+        }
+
+        // Le diagnostic vient du moteur, déjà expurgé : on affiche exactement ce qui pourra être exporté.
+        void Diag()
+        {
+            var report = shell.Diagnostic;
+            diagLines.Text = report != null ? string.Join("\n", Menus.Words(report, "summary").ToArray()) : shell.Diagnosing ? "Lecture en cours…" : "";
+            diagRefresh.IsEnabled = !shell.Diagnosing;
+            diagExport.IsEnabled = report != null && !shell.Diagnosing;
+            if (shownFacts != null) shownFacts.Text = Report.Facts(shell);
         }
 
         void Help(Panel body)
@@ -501,6 +512,20 @@ namespace MultiClaude
             body.Children.Add(top);
             News();
 
+            Head(body, "Diagnostic", "Ce que Multi-Claude sait de ton installation. Tout reste sur ce PC : rien n'est envoyé. Les noms de comptes, e-mails, dossiers personnels et jetons sont masqués.");
+            diagLines = Ui.Text("", 12, "Muted");
+            diagLines.TextWrapping = TextWrapping.Wrap;
+            AutomationProperties.SetLiveSetting(diagLines, AutomationLiveSetting.Polite);
+            body.Children.Add(diagLines);
+            diagRefresh = Push("Actualiser", () => shell.Engine.Send("do", "diagnostic"));
+            diagExport = Push("Exporter le rapport", () => new ReportView(shell, Ui.Str(shell.Diagnostic, "text")) { Owner = this }.ShowDialog());
+            diagExport.Margin = new Thickness(8, 0, 0, 0);
+            var diagRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0) };
+            diagRow.Children.Add(diagRefresh);
+            diagRow.Children.Add(diagExport);
+            body.Children.Add(diagRow);
+            if (shell.Diagnostic == null && !shell.Diagnosing) shell.Engine.Send("do", "diagnostic");
+
             Head(body, "Signaler un problème ou une idée", "La page GitHub s'ouvre déjà remplie. Rien ne part avant que tu valides là-bas. Il faut un compte GitHub, et le message sera public.");
             body.Children.Add(Choice(new[] { "Un problème", "Une idée" }, kind, rank => kind = rank));
 
@@ -513,6 +538,8 @@ namespace MultiClaude
 
             var shown = Ui.Text(Report.Facts(shell), 12, "Muted");
             shown.TextWrapping = TextWrapping.Wrap;
+            shownFacts = shown;
+            Diag();
             shown.Opacity = facts ? 1 : 0.35;
             var join = Switch("Joindre les infos techniques", "Sans nom de compte ni connexion. Voici tout ce qui est joint :", facts,
                 on => { facts = on; Motion.Run(shown, OpacityProperty, on ? 1 : 0.35, Motion.Base); });
@@ -620,6 +647,7 @@ namespace MultiClaude
             lines.Add("Comptes : " + (apps.Length == 0 ? "aucun" : string.Join(", ", apps)));
             var error = LastError(shell);
             if (error != "") lines.Add("Dernière erreur : " + error);
+            if (shell.Diagnostic != null) lines.AddRange(Menus.Words(shell.Diagnostic, "summary").Skip(1).Select(l => "- " + l));
             return string.Join("\n", lines.ToArray());
         }
 
@@ -660,6 +688,64 @@ namespace MultiClaude
             int at = text.Length - 100;
             if (char.IsHighSurrogate(text[at - 1])) at--;  // ne pas couper un caractère en deux
             return text.Substring(0, at);
+        }
+    }
+
+    // L'aperçu du rapport : exactement ce qui sera écrit dans le fichier. Rien n'est envoyé.
+    class ReportView : Window
+    {
+        public ReportView(Shell shell, string text)
+        {
+            Title = "Rapport de diagnostic";
+            Width = 640;
+            Height = 520;
+            MinWidth = 420;
+            MinHeight = 320;
+            WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            Background = Ui.Brush("Surface");
+            Foreground = Ui.Brush("Ink");
+            FontFamily = Ui.Font("Text");
+            FontSize = 13;
+            PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) Close(); };
+
+            var note = Ui.Text("Voici exactement ce qui sera enregistré. Les noms de comptes, e-mails, dossiers personnels et jetons sont déjà masqués. Rien n'est envoyé : tu peux joindre le fichier toi-même à un signalement.", 12.5, "Muted");
+            note.TextWrapping = TextWrapping.Wrap;
+            note.Margin = new Thickness(18, 16, 18, 10);
+            var box = new TextBox { Text = text, IsReadOnly = true, FontFamily = new FontFamily("Consolas"), FontSize = 12, Margin = new Thickness(18, 0, 18, 0),
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            AutomationProperties.SetName(box, "Contenu du rapport");
+
+            var save = Ui.Button("Enregistrer…", "Primary", (s, e) => Save(shell, text));
+            var copy = Ui.Button("Copier", "Soft", (s, e) => Copy(shell, text));
+            var close = Ui.Button("Fermer", "Soft", (s, e) => Close());
+            copy.Margin = close.Margin = new Thickness(8, 0, 0, 0);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(18, 12, 18, 16) };
+            row.Children.Add(save);
+            row.Children.Add(copy);
+            row.Children.Add(close);
+
+            var page = new DockPanel();
+            DockPanel.SetDock(note, Dock.Top);
+            DockPanel.SetDock(row, Dock.Bottom);
+            page.Children.Add(note);
+            page.Children.Add(row);
+            page.Children.Add(box);
+            Content = page;
+        }
+
+        void Save(Shell shell, string text)
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = "diagnostic-multi-claude.json", Filter = "Rapport JSON|*.json|Texte|*.txt", DefaultExt = ".json" };
+            if (dialog.ShowDialog(this) != true) return;
+            try { System.IO.File.WriteAllText(dialog.FileName, text, new System.Text.UTF8Encoding(false)); shell.Say("Rapport enregistré", "ok"); Close(); }
+            catch (System.IO.IOException error) { shell.Say("Enregistrement impossible : " + error.Message, "error"); }
+            catch (UnauthorizedAccessException) { shell.Say("Enregistrement impossible : ce dossier est protégé.", "error"); }
+        }
+
+        void Copy(Shell shell, string text)
+        {
+            try { Clipboard.SetText(text); shell.Say("Rapport copié", "ok"); }
+            catch (System.Runtime.InteropServices.ExternalException) { shell.Say("Copie impossible : le presse-papiers est occupé.", "error"); }
         }
     }
 }
