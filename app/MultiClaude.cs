@@ -47,7 +47,7 @@ namespace MultiClaude
         public static readonly IEasingFunction Soft = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
         // Réglage Windows « Effets d'animation » : coupé, tout s'affiche dans son état final.
-        public static bool Reduced { get { return level == 0 || !SystemParameters.ClientAreaAnimation; } }
+        public static bool Reduced { get { return level == 0 || !SystemParameters.ClientAreaAnimation || Saver.On; } }  // le mode économie coupe aussi les animations
 
         // --- Réglages : aucune, douces, élastiques, gélatine ; et la vitesse.
         public static readonly string[] Levels = { "Aucune", "Douces", "Élastiques", "Gélatine" }, Speeds = { "Lentes", "Normales", "Rapides" };
@@ -93,6 +93,45 @@ namespace MultiClaude
             var animation = To(value, ms, ease, delay);
             if (done != null) animation.Completed += done;
             target.BeginAnimation(property, animation);
+        }
+    }
+
+    // Mode économie : sur batterie ou en économie d'énergie de Windows (Auto), toujours, ou jamais.
+    // Windows prévient des changements de source (PowerModeChanged) ; l'économie d'énergie n'a pas d'événement,
+    // une lecture par minute suffit. Le moteur Python reçoit le résultat et espace ses relevés.
+    static class Saver
+    {
+        public static readonly string[] Modes = { "Auto", "Toujours", "Jamais" };
+        [StructLayout(LayoutKind.Sequential)]
+        struct PowerStatus { public byte Line, Battery, Percent, Saving; public int Left, Full; }
+        [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out PowerStatus status);
+
+        public static bool On;
+        public static string Reason = "";
+        public static event Action Changed;
+        static Dispatcher dispatcher;
+
+        public static void Start()
+        {
+            dispatcher = Dispatcher.CurrentDispatcher;
+            Update();
+            SystemEvents.PowerModeChanged += (s, e) => dispatcher.BeginInvoke(new Action(Update));
+            var timer = new DispatcherTimer(TimeSpan.FromSeconds(60), DispatcherPriority.Background, (s, e) => Update(), dispatcher);
+            timer.Start();
+        }
+
+        public static void Update()
+        {
+            PowerStatus power;
+            bool known = GetSystemPowerStatus(out power);
+            string cause = !known ? "" : power.Saving == 1 ? "économie d'énergie de Windows" : power.Line == 0 ? "PC sur batterie" : "";
+            int mode = Settings.Saver;
+            bool now = mode == 1 || (mode == 0 && cause != "");
+            string why = mode == 1 ? "choisi par toi" : cause;
+            Reason = now ? why : "";
+            if (now == On) return;
+            On = now;
+            if (Changed != null) Changed();
         }
     }
 
@@ -456,6 +495,7 @@ namespace MultiClaude
         public static int Glass { get { return Read("Glass", 1); } set { Write("Glass", value); } }  // rang dans Depth.All
 
         public static int Motion { get { return Read("Motion", 2); } set { Write("Motion", value); } }  // rang dans Motion.Levels
+        public static int Saver { get { return Read("Saver", 0); } set { Write("Saver", value); } }  // rang dans Saver.Modes
         public static int Speed { get { return Read("Speed", 1); } set { Write("Speed", value); } }
 
         public static string Announced  // dernière version annoncée : une seule fois par version
@@ -551,6 +591,7 @@ namespace MultiClaude
         public void Start(string backend)
         {
             Menus = new Menus(this);
+            Saver.Changed += Economise;
             Bar = new Island(this);
             Engine = new Engine(backend, Receive);
             Bar.Show();
@@ -571,6 +612,7 @@ namespace MultiClaude
             if (state.ContainsKey("engine_down")) { rung = 0; Say("Le moteur des quotas s'est arrêté. Redémarrage…", "error"); return; }
             bool interrupted = Interrupted;
             last = state;
+            if (Ui.Flag(state, "saving") != Saver.On) Engine.Send("do", "saver", "value", Saver.On);  // aussi après un redémarrage du moteur
             Bar.Apply(state);
             if (page != null) page.Refresh();
             if (Interrupted && !interrupted) Say("Une connexion Claude est en cours ou a été interrompue. Pour la restaurer : bouton rond de l'îlot.", "error");
@@ -663,6 +705,14 @@ namespace MultiClaude
         }
 
         public void Redraw() { if (last != null) Bar.Apply(last); }
+
+        // Le mode économie vient de changer : verre et animations suivent, le moteur espace ses relevés.
+        public void Economise()
+        {
+            Bar.Reglass();
+            Redraw();
+            Engine.Send("do", "saver", "value", Saver.On);
+        }
 
         // Changer de style recrée l'îlot avec les nouvelles couleurs ; agrandi, il le reste.
         public void Restyle(string style)
@@ -768,6 +818,7 @@ namespace MultiClaude
                 var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Motion.Load();
                 Look.Use(Settings.Style);
+                Saver.Start();
                 var shell = new Shell { Fresh = fresh };
                 app.Startup += (s, e) =>
                 {

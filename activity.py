@@ -228,6 +228,7 @@ class Antigravity:
         self.checked_at = 0.0
         self.issue = ""
         self.next_read = 0.0
+        self.every = 300  # secondes entre deux lectures des quotas
         self.conversations = Path.home() / ".gemini" / "antigravity" / "conversations"
         try:
             saved = json.loads(cache.read_text("utf-8"))
@@ -268,7 +269,7 @@ class Antigravity:
         return bool(self.pids) and (now >= self.next_read or renewed)
 
     def read(self, running: dict[int, tuple[int, str]]) -> None:
-        self.next_read = time.time() + 300
+        self.next_read = time.time() + self.every
         server = self._server(running)
         if server is None:
             self.issue, self.next_read = "serveur Antigravity introuvable", time.time() + 30
