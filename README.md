@@ -95,6 +95,15 @@ La rubrique **Historique** des réglages trace, pour chaque compte, ce qui resta
 
 Quand un compte consomme régulièrement, la carte d'un compte, qui s'agrandit dans l'îlot au survol, et l'historique indiquent **à quelle heure il serait vide au rythme actuel**, ou qu'il tiendra jusqu'à la remise à zéro. Le rythme est mesuré sur les 2 dernières heures et les 45 dernières minutes : quand les deux diffèrent, l'historique donne une fourchette. Rien n'est affiché après une pause de 45 minutes, sans relevé récent, ou quand la baisse est trop faible pour être mesurée. C'est une estimation, pas une promesse : le service peut compter autrement.
 
+### Sauvegarder les réglages
+
+Réglages > Aide > « Sauvegarder les réglages » :
+
+- **Exporter** écrit un fichier JSON versionné : style, verre, animations, vitesse, îlot, présence des comptes dans l'îlot, noms des comptes, réglages d'alerte et options.
+- **Restaurer** lit un fichier, montre ce qui va changer et demande confirmation. Les valeurs inconnues ou invalides sont ignorées et comptées. Un fichier abîmé ou d'une version plus récente ne change rien. Les réglages absents du fichier restent tels quels (fusion).
+- **Annuler la dernière restauration** : avant chaque restauration, tes réglages sont copiés dans `data/sauvegardes/` (les 5 dernières sont gardées).
+- **Jamais sauvegardés :** connexions, jetons, cookies, sessions, profils, historique des quotas, alertes déjà signalées, pause des alertes, lancement au démarrage de Windows. Sur un autre PC, reconnecte tes comptes à la main.
+
 ### Mises à jour
 
 L'îlot annonce une nouvelle version une fois, puis la garde en haut du menu. Rien ne s'installe sans ton clic. Le téléchargement est comparé à son empreinte SHA-256, l'ancienne version est gardée dans `previous-version`, tes comptes ne sont pas touchés et l'îlot redémarre seul. La vérification interroge GitHub au lancement puis toutes les 6 heures, sans rien envoyer sur toi.
@@ -138,6 +147,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
 | `alerts.py` | Décide quand prévenir |
 | `history.py` | Historique des quotas et estimation du temps restant |
+| `backup.py` | Export et restauration des réglages |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
 Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :

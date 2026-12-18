@@ -483,6 +483,17 @@ namespace MultiClaude
             body.Children.Add(top);
             News();
 
+            Head(body, "Sauvegarder les réglages", "Un fichier avec le style, les animations, l'îlot, les noms des comptes, les alertes et les options. Jamais les connexions, jetons, sessions, profils ni l'historique des quotas : à toi de les reconnecter sur un autre PC. Avant toute restauration, tu vois ce qui change et tu confirmes.");
+            var saves = new StackPanel { Orientation = Orientation.Horizontal };
+            saves.Children.Add(Push("Exporter…", SaveSettings));
+            var load = Push("Restaurer…", LoadSettings);
+            load.Margin = new Thickness(8, 0, 0, 0);
+            saves.Children.Add(load);
+            var undo = Push("Annuler la dernière restauration", () => shell.Engine.Send("do", "backup", "set", "undo"));
+            undo.Margin = new Thickness(8, 0, 0, 0);
+            saves.Children.Add(undo);
+            body.Children.Add(saves);
+
             Head(body, "Signaler un problème ou une idée", "La page GitHub s'ouvre déjà remplie. Rien ne part avant que tu valides là-bas. Il faut un compte GitHub, et le message sera public.");
             body.Children.Add(Choice(new[] { "Un problème", "Une idée" }, kind, rank => kind = rank));
 
@@ -508,6 +519,18 @@ namespace MultiClaude
             all.Margin = new Thickness(8, 0, 0, 0);
             row.Children.Add(all);
             body.Children.Add(row);
+        }
+
+        void SaveSettings()
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = "reglages-multi-claude.json", Filter = "Réglages Multi-Claude|*.json", DefaultExt = ".json" };
+            if (dialog.ShowDialog(this) == true) shell.Engine.Send("do", "backup", "set", "export", "path", dialog.FileName);
+        }
+
+        void LoadSettings()
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Réglages Multi-Claude|*.json", DefaultExt = ".json" };
+            if (dialog.ShowDialog(this) == true) shell.Engine.Send("do", "backup", "set", "import", "path", dialog.FileName);
         }
 
         static TextBox Field(Panel body, string label, string value, bool tall)

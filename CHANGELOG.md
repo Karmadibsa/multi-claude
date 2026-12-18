@@ -14,6 +14,7 @@
 - Jauges plus parlantes : vert, jaune sous 20 %, orange sous 10 %, rouge sous 5 %, rouge foncé sous 2 %.
 - Nouvelle rubrique « Historique » : ce qui restait sur chaque quota, sur 24 heures ou 7 jours, avec export CSV. Gardé 30 jours sur ce PC.
 - L'infobulle d'un compte annonce à quelle heure il serait vide au rythme actuel, ou qu'il tiendra jusqu'à la remise à zéro.
+- Réglages > Aide > « Sauvegarder les réglages » : export des réglages (style, animations, îlot, noms des comptes, alertes, options) dans un fichier JSON, et restauration avec aperçu des changements et confirmation. Une copie des réglages actuels est gardée avant chaque restauration, avec un bouton pour l'annuler. Jamais de connexion, jeton, session, profil ni historique dans le fichier ; un fichier abîmé ou trop récent ne change rien.
 
 ## Multi-Claude v3.5.0 — Alertes, réglages et mises à jour
 
