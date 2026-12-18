@@ -127,15 +127,18 @@ class Alerts:
                     back.append(limit)
                 self.seen[place] = {"low": left, "resets": resets}
                 continue
-            if any(left <= level < known["low"] for level in (*self.settings["levels"], 0)):
-                low.append(limit)
+            crossed = [level for level in (*self.settings["levels"], 0) if left <= level < known["low"]]
+            if crossed:
+                low.append({**limit, "level": min(crossed)})
             self.seen[place] = {"low": min(left, known["low"]), "resets": resets or known["resets"]}
         for kind, changed in (("low", low), ("back", back)):
             for limit in changed:
                 # Une autre limite à zéro bloque déjà ce quota : celle-ci ne change rien pour l'instant.
-                if any(other is not limit and other["group"] == limit["group"] and other["left"] <= 0 for other in limits):
+                if any(other["label"] != limit["label"] and other["group"] == limit["group"] and other["left"] <= 0 for other in limits):
                     continue
-                self.add(kind, key, self.quota_text(kind, label, limit, checked_at), now)
+                # Ce qui permet à l'interface d'effacer l'alerte quand elle n'est plus vraie.
+                extra = {"group": limit["group"], "label": limit["label"], "left": limit["left"], "level": limit.get("level", 0)}
+                self.add(kind, key, self.quota_text(kind, label, limit, checked_at), now, extra=extra)
         if self.seen != before:
             self.save()
 
@@ -183,18 +186,18 @@ class Alerts:
             state["busy_since"] = state["since"]  # reprendre après une réponse prolonge le même travail
 
     # --- Sortie --- #
-    def add(self, kind: str, key: tuple, text: str, now: float, pause: float = 0) -> None:
+    def add(self, kind: str, key: tuple, text: str, now: float, pause: float = 0, extra: dict | None = None) -> None:
         account = name_of(key)
         if not self.settings[kind] or account in self.settings["muted"] or self.quiet(now):
             return
         if pause and now - self.last.get((kind, account), float("-inf")) < pause:
             return
         self.last[kind, account] = now
-        self.push(kind, key, text, now)
+        self.push(kind, key, text, now, extra)
 
-    def push(self, kind: str, key: tuple, text: str, now: float) -> None:
+    def push(self, kind: str, key: tuple, text: str, now: float, extra: dict | None = None) -> None:
         self.count += 1
-        self.events.append({"id": self.count, "kind": kind, "app": key[0], "name": key[1], "text": text, "at": now})
+        self.events.append({**(extra or {}), "id": self.count, "kind": kind, "app": key[0], "name": key[1], "text": text, "at": now})
 
     def state(self, now: float) -> dict:
         self.events = [event for event in self.events if now - event["at"] < KEPT]

@@ -64,6 +64,34 @@ class ReapTests(unittest.TestCase):
         self.assertEqual(self.closed, [backend_module.AGY])
 
 
+class AntigravityWorkTests(unittest.TestCase):
+    def test_a_conversation_written_just_now_means_busy(self) -> None:
+        import os
+        import time
+        with tempfile.TemporaryDirectory() as folder:
+            agy = activity.Antigravity(folder, Path(folder) / "cache.json")
+            agy.conversations = Path(folder)
+            (Path(folder) / "a.db").write_bytes(b"x")
+            old = Path(folder) / "b.db"
+            old.write_bytes(b"x")
+            os.utime(old, (time.time() - 600, time.time() - 600))
+            self.assertEqual(agy.busy(), 0)  # fermé : rien n'est lu
+            agy.pids = [1]
+            self.assertEqual(agy.busy(), 1)
+            self.assertEqual(agy.busy(time.time() + agy.WRITING + 1), 0)
+
+    def test_antigravity_work_reaches_its_card_and_alerts(self) -> None:
+        import backend
+        engine = backend.engine
+        server = backend.Backend(lambda line: None)
+        self.addCleanup(server.actions.shutdown)
+        server.agy.pids = [1]
+        server.work = {backend.AGY: {"busy": 1, "waiting": 0, "idle": 0}}
+        self.assertEqual(server.antigravity()["busy"], 1)
+        server.agy.pids = []
+        self.assertEqual(server.antigravity()["busy"], 0)
+
+
 class WindowTests(unittest.TestCase):
     def test_reads_this_desktop_without_error(self) -> None:
         shown = activity.windowed()

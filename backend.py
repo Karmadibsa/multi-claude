@@ -319,6 +319,9 @@ class Backend:
                     busy = codex.setdefault(key, activity.CodexTasks(home)).busy()
                     work[key] = {"busy": busy, "waiting": 0, "idle": 0 if busy else 1}
                 self.agy.watch(now)
+                if self.agy.pids:
+                    busy = self.agy.busy()
+                    work[AGY] = {"busy": busy, "waiting": 0, "idle": 0 if busy else 1}
                 if self.agy.installed and self.agy.due() and (reading is None or not reading.is_alive()):
                     reading = threading.Thread(target=self.agy.read, args=(now,), daemon=True)
                     reading.start()
@@ -359,7 +362,7 @@ class Backend:
         if not self.close_hidden:
             return
         for key, pids in candidates.items():
-            counts = self.working(key) if key != AGY else {"busy": 0, "waiting": 0}
+            counts = self.working(key)
             if set(pids) & shown or counts["busy"] or counts["waiting"]:
                 self.hidden_since.pop(key, None)
                 continue
@@ -393,8 +396,11 @@ class Backend:
 
         self.actions.submit(job)
 
+    def opened(self, key: Key) -> bool:
+        return bool(self.agy.pids) if key == AGY else key in self.running
+
     def working(self, key: Key) -> dict:
-        counts = self.work.get(key) if key in self.running else None
+        counts = self.work.get(key) if self.opened(key) else None
         return {"busy": 0, "waiting": 0, "idle": 0, **(counts or {})}
 
     def antigravity(self) -> dict:
@@ -410,7 +416,7 @@ class Backend:
                         "reset": span(limit["resets"] - time.time()) if limit["resets"] else "",
                         "pace": self.history.pace(alerts.name_of(AGY), limit["group"], limit["label"], time.time())}
                        for limit in limits],
-            "busy": 0, "waiting": 0, "idle": 0,
+            **self.working(AGY),
         }
 
     def account(self, key: Key) -> dict:
@@ -508,8 +514,8 @@ class Backend:
             self.icons = data[0]
         elif kind == "work":
             self.work, now = data[0], time.time()
-            for key in self.rows():
-                self.alerts.sessions(key, self.label(key), self.working(key) if key in self.running else None, now)
+            for key in [*self.rows(), AGY]:
+                self.alerts.sessions(key, self.label(key), self.working(key) if self.opened(key) else None, now)
             if data[1] is not None:
                 self.reap(data[1], time.monotonic())
         elif kind == "fetched":

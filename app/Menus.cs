@@ -56,7 +56,6 @@ namespace MultiClaude
                 turn.BeginAnimation(RotateTransform.AngleProperty, null);
                 Motion.Run(turn, RotateTransform.AngleProperty, 360, 700, Motion.Soft);
             }));
-            row.Children.Add(Fast("\uE8E3", "Centrer", "Remettre l'îlot au milieu de l'écran", null, () => shell.Bar.Recenter()));
             bool open = shell.Bar.Unfolded;
             row.Children.Add(Fast(open ? "\uE73F" : "\uE740", open ? "Réduire" : "Agrandir", open ? "Revenir à la barre compacte" : "Voir les délais et tous les comptes (ou double-clic sur l'îlot)", null, () =>
             {
@@ -290,6 +289,7 @@ namespace MultiClaude
         readonly StackPanel body = new StackPanel { Margin = new Thickness(-10, -6, -10, -6) };
         readonly Action<string> open;
         bool leaving;
+        public Action<Dictionary<string, object>> Dismissed;  // une ligne effacée : l'alerte quitte aussi sa carte
         public int Count { get { return body.Children.Count; } }
 
         public Notice(List<Dictionary<string, object>> lines, Action<string> open) : base(460)
@@ -321,7 +321,7 @@ namespace MultiClaude
             return true;
         }
 
-        Button Line(Dictionary<string, object> line)
+        FrameworkElement Line(Dictionary<string, object> line)
         {
             var kind = Ui.Str(line, "kind");
             var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
@@ -339,7 +339,24 @@ namespace MultiClaude
             var button = new Button { Content = row, Style = Ui.Style("Soft"), Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 0, 10, 0) };
             AutomationProperties.SetName(button, Ui.Str(line, "text"));
             button.Click += (s, e) => { Leave(); open(Shell.KeyOf(line)); };
-            return button;
+            // Une croix efface cette ligne seulement ; la dernière effacée ferme le message.
+            var shell = new DockPanel();
+            var cross = new Button
+            {
+                Style = Ui.Style("Soft"), Background = Brushes.Transparent, Foreground = Ui.Brush("Muted"), MinHeight = 0, Padding = new Thickness(7, 4, 7, 4),
+                Content = new TextBlock { Text = "\uE711", FontFamily = Ui.Font("Icons"), FontSize = 10 }, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Effacer",
+            };
+            AutomationProperties.SetName(cross, "Effacer l'alerte : " + Ui.Str(line, "text"));
+            cross.Click += (s, e) =>
+            {
+                body.Children.Remove(shell);
+                if (Dismissed != null) Dismissed(line);
+                if (body.Children.Count == 0) Leave();
+            };
+            DockPanel.SetDock(cross, Dock.Right);
+            shell.Children.Add(cross);
+            shell.Children.Add(button);
+            return shell;
         }
 
         void Leave() { leaving = true; timer.Stop(); Vanish(); }

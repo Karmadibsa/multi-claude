@@ -23,7 +23,7 @@
 - **Fond coloré :** orange quand le compte a besoin de toi, vert quand il travaille, sans couleur quand il est arrêté.
 - **Jauges :** vertes, puis jaunes sous 20 %, orange sous 10 %, rouges sous 5 % et rouge foncé sous 2 %.
 - **Au survol :** la carte du compte s'agrandit et l'îlot descend sous elle seulement, avec le détail de chaque quota.
-- **Pastille :** une alerte manquée (quota bas, session qui attend…) reste en pastille sur la carte du compte jusqu'à ce que tu la regardes.
+- **Bordure d'alerte :** une alerte manquée (quota bas, session qui attend…) entoure la carte du compte de sa couleur jusqu'à ce que tu l'ouvres. Une croix l'efface ; elle disparaît aussi seule quand elle n'est plus vraie.
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
 
 ## Installation
@@ -46,10 +46,9 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 | --- | --- |
 | Clic sur un compte | Passe à sa fenêtre, l'îlot reste compact |
 | Double-clic sur l'îlot | Grand affichage : délais et comptes fermés, avec un bouton « Ouvrir ». Un autre double-clic le replie |
-| Clic droit sur l'îlot | Menu : actualiser, centrer, agrandir, ouvrir un compte fermé, réglages |
+| Clic droit sur l'îlot | Menu : actualiser, agrandir, ouvrir un compte fermé, réglages |
 | Clic droit sur un compte | En plus : fermer, renommer, se reconnecter, choisir quand il apparaît dans l'îlot |
 | Bouton rond à droite, îlot agrandi | Le même menu |
-| Glisser l'îlot | Le déplace le long du bord de l'écran |
 
 <p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
 
@@ -69,7 +68,7 @@ Un message sous l'îlot te prévient quand :
 - un travail d'au moins 30 secondes est terminé ;
 - la connexion d'un compte a expiré.
 
-Un clic sur le message passe au compte. Chaque alerte se coupe dans **Réglages**, **Alertes**, qui propose aussi les notifications Windows, une heure de silence et le silence la nuit. Pour un seul compte : clic droit dessus, **Alertes de ce compte**. En plein écran, les alertes attendent que tu en sortes ; pendant un silence, elles sont perdues.
+Un clic sur le message passe au compte ; sa croix efface l'alerte. Chaque alerte se coupe dans **Réglages**, **Alertes**, qui propose aussi les notifications Windows, une heure de silence et le silence la nuit. Pour un seul compte : clic droit dessus, **Alertes de ce compte**. En plein écran, les alertes attendent que tu en sortes ; pendant un silence, elles sont perdues.
 
 Les quotas sont relevés toutes les 5 minutes : une alerte peut donc arriver avec ce retard. Codex n'indique pas quand il attend une réponse, et Antigravity ne donne que ses quotas.
 

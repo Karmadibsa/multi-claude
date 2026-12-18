@@ -657,7 +657,7 @@ namespace MultiClaude
             if (Ui.Flag(Alerts, "windows")) Tray.Show(string.Join("\n", fresh.Select(a => Ui.Str(a, "text")).Take(3).ToArray()), () => Show(KeyOf(fresh[0])));
             if (notice != null && notice.Add(fresh)) return;  // déjà affiché : les lignes s'y ajoutent
             if (toast != null) toast.Close();
-            var next = notice = new Notice(fresh, Show);
+            var next = notice = new Notice(fresh, Show) { Dismissed = Bar.Dismiss };
             next.Closed += (s, e) => { if (notice == next) notice = null; };
             next.Appear(Bar.Bounds());
         }

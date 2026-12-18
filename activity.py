@@ -228,6 +228,7 @@ class Antigravity:
         self.checked_at = 0.0
         self.issue = ""
         self.next_read = 0.0
+        self.conversations = Path.home() / ".gemini" / "antigravity" / "conversations"
         try:
             saved = json.loads(cache.read_text("utf-8"))
             if all("group" in limit for limit in saved["limits"]):
@@ -246,6 +247,20 @@ class Antigravity:
         self.main = [pid for pid in self.pids if running[pid][0] not in mine]
         if self.pids and not before:
             self.next_read = min(self.next_read, time.time() + 5)  # laisser le serveur démarrer
+
+    WRITING = 15  # une conversation écrite depuis moins longtemps : l'agent répond en ce moment
+
+    def busy(self, now: float | None = None) -> int:
+        """Combien de conversations l'agent écrit en ce moment. Seule la date des fichiers est lue, jamais leur contenu."""
+        if not self.pids:
+            return 0
+        now = time.time() if now is None else now
+        try:
+            with os.scandir(self.conversations) as entries:
+                return sum(1 for entry in entries
+                           if entry.is_file() and now - entry.stat().st_mtime < self.WRITING)
+        except OSError:
+            return 0
 
     def due(self) -> bool:
         now = time.time()

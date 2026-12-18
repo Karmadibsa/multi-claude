@@ -746,7 +746,7 @@ namespace MultiClaude
             MouseLeave += (s, e) => shell.Bar.Away(this);
             GotKeyboardFocus += (s, e) => { if (InputManager.Current.MostRecentInputDevice is KeyboardDevice) shell.Bar.Open(this); };
             LostKeyboardFocus += (s, e) => { if (detailed) shell.Bar.Open(null); };
-            PreviewMouseDown += (s, e) => shell.Bar.Open(null);
+            PreviewMouseDown += (s, e) => { if (!Inner(e.OriginalSource as DependencyObject)) shell.Bar.Open(null); };
             ContextMenuOpening += (s, e) => shell.Bar.Open(null);
             Click += (s, e) => { Unflag(); shell.Bar.Press(Key); };
             ContextMenu = new ContextMenu();  // reconstruit à chaque ouverture ; répond aussi à la touche Menu
@@ -930,6 +930,7 @@ namespace MultiClaude
         public void Apply(Dictionary<string, object> account, bool launch)
         {
             Running = Ui.Flag(account, "running");
+            Expire(account);
             // Le moteur envoie tous les comptes dès qu'un seul change : ne redessiner que celui-là.
             var next = print.Serialize(account) + launch + Settings.Sessions + Settings.Tones;
             if (next == drawn) return;
@@ -984,12 +985,23 @@ namespace MultiClaude
             head.Inlines.Add(new Run("  " + (Running ? "ouvert" : "fermé") + (peekDoing == "" ? "" : ", " + peekDoing)) { Foreground = Ui.Brush("Muted"), FontSize = 11.5 });
             top.Children.Add(head);
             body.Children.Add(top);
-            foreach (var flag in flags)
+            foreach (var flag in flags.ToList())
             {
-                var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 1) };
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 1) };
                 line.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = Ui.Brush(Severity(flag)), Margin = new Thickness(4, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center });
-                line.Children.Add(Ui.Text(Ui.Str(flag, "text"), 12, "Ink", true));
+                var words = Ui.Text(Ui.Str(flag, "text"), 12, "Ink", true);
+                words.VerticalAlignment = VerticalAlignment.Center;
+                line.Children.Add(words);
+                var one = flag;
+                line.Children.Add(Cross("\uE711", "Effacer l'alerte : " + Ui.Str(flag, "text"), () => Drop(new[] { one })));
                 body.Children.Add(line);
+            }
+            if (flags.Count > 1)
+            {
+                var all = Cross(null, "Tout effacer", () => Drop(flags.ToList()));
+                all.HorizontalAlignment = HorizontalAlignment.Left;
+                all.Margin = new Thickness(18, 2, 0, 2);
+                body.Children.Add(all);
             }
             foreach (var limit in peekLimits)
             {
@@ -1033,6 +1045,69 @@ namespace MultiClaude
             if (peekLimits.Count == 0 && !Ui.Flag(peek, "loading") && Ui.Str(peek, "issue") != "") body.Children.Add(Note(Ui.Str(peek, "issue")));
             if (Ui.Str(peek, "stale") != "") body.Children.Add(Note(Ui.Str(peek, "stale")));
             return body;
+        }
+
+        // Un petit bouton dans la carte ouverte : une croix, ou un mot. Son clic ne remonte pas jusqu'à la carte,
+        // qui ouvrirait la fenêtre du compte.
+        static Button Cross(string icon, string name, Action act)
+        {
+            var button = new Button
+            {
+                Style = Ui.Style("Soft"), MinHeight = 0, Padding = new Thickness(icon == null ? 8 : 5, 2, icon == null ? 8 : 5, 2), Margin = new Thickness(8, 0, 0, 0),
+                Background = Brushes.Transparent, Foreground = Ui.Brush("Muted"), VerticalAlignment = VerticalAlignment.Center,
+                Content = icon == null ? (object)name : new TextBlock { Text = icon, FontFamily = Ui.Font("Icons"), FontSize = 9.5 },
+                FontSize = 11.5, FontWeight = FontWeights.Normal,
+            };
+            if (icon == null) AutomationProperties.SetName(button, "Effacer toutes les alertes");
+            else { AutomationProperties.SetName(button, name); button.ToolTip = "Effacer"; }
+            button.Click += (s, e) => { e.Handled = true; act(); };
+            return button;
+        }
+
+        // Le pointeur vise un bouton du détail, pas la carte elle-même.
+        bool Inner(DependencyObject at)
+        {
+            for (; at != null && at != this; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+                if (at is Button) return true;
+            return false;
+        }
+
+        // Retire des alertes (effacées, ou plus vraies) : la bordure change de couleur ou disparaît.
+        public void Drop(IEnumerable<Dictionary<string, object>> gone)
+        {
+            var ids = new HashSet<int>(gone.Select(f => Ui.Int(f, "id")));
+            if (flags.RemoveAll(f => ids.Contains(Ui.Int(f, "id"))) == 0) return;
+            if (flags.Count == 0) seen = false;
+            Paint();
+            if (!detailed) return;
+            Detail.Child = Details();
+            Resize();
+            shell.Bar.Lift();
+        }
+
+        public void Looked() { Drop(flags.Where(f => Ui.Str(f, "kind") == "done").ToList()); }
+
+        public void Drop(int id) { Drop(flags.Where(f => Ui.Int(f, "id") == id).ToList()); }
+
+        // Une alerte qui n'est plus vraie s'efface d'elle-même : quota remonté au-dessus du seuil franchi ou remis
+        // à zéro, plus de session en attente, compte reconnecté, travail repris ou fenêtre regardée.
+        void Expire(Dictionary<string, object> account)
+        {
+            if (flags.Count == 0) return;
+            var limits = Ui.List(account, "limits");
+            Drop(flags.Where(f =>
+            {
+                var kind = Ui.Str(f, "kind");
+                if (kind == "low" && f.ContainsKey("label"))
+                {
+                    var limit = limits.FirstOrDefault(l => Ui.Str(l, "group") == Ui.Str(f, "group") && Ui.Str(l, "label") == Ui.Str(f, "label"));
+                    return limit != null && Ui.Int(limit, "left") > Ui.Int(f, "level");
+                }
+                if (kind == "waiting") return Ui.Int(account, "waiting") == 0;
+                if (kind == "login") return !Ui.Flag(account, "signed_out");
+                if (kind == "done") return Ui.Int(account, "busy") > 0 || shell.Bar.Active == Key;
+                return false;
+            }).ToList());
         }
 
         // Une alerte arrive : la pastille apparaît, ou change de couleur, en rebondissant.
@@ -1244,7 +1319,6 @@ namespace MultiClaude
             sweep = new DispatcherTimer(TimeSpan.FromMilliseconds(Motion.Base), DispatcherPriority.Normal, (s, e) => { sweep.Stop(); swept = true; shell.Redraw(); swept = false; }, Dispatcher);
             sweep.Stop();
             IsKeyboardFocusWithinChanged += (s, e) => { if (!IsKeyboardFocusWithin && !IsMouseOver) clicked = false; Unfold(); };
-            chips.LayoutUpdated += (s, e) => { if (notch.TabTall > 0) Track(); };
             KeyboardNavigation.SetDirectionalNavigation(chips, KeyboardNavigationMode.Cycle);  // flèches entre les comptes
             KeyboardNavigation.SetTabNavigation(chips, KeyboardNavigationMode.Once);
 
@@ -1300,6 +1374,7 @@ namespace MultiClaude
             {
                 hovering.Stop();
                 leaving.Stop();
+                Follow(false);
                 foreach (var chip in byKey.Values) chip.Rest(true);  // ses vagues s'arrêtent avec lui
                 Microsoft.Win32.SystemEvents.SessionSwitch -= Lock;  // événement global : il garderait l'îlot en mémoire
                 slow.Stop();
@@ -1344,11 +1419,11 @@ namespace MultiClaude
             double deep = detailed == null ? 0 : Math.Min(Room - 24, Math.Max(rest, detailed.DetailHeight));
             if (Math.Abs(deep - tabTarget) < 0.5) return;
             bool grow = deep > tabTarget;
-            if (tabTarget <= 0) notch.SetValue(Notch.TabTallProperty, rest);  // elle part du bord de l'îlot
+            if (tabTarget <= 0) { notch.SetValue(Notch.TabTallProperty, rest); Track(true); }  // elle part du bord de l'îlot, sous la carte
             tabTarget = deep;
-            Track();
+            Follow(true);
             Motion.Run(notch, Notch.TabTallProperty, deep <= 0 ? rest : deep, Motion.Long, grow ? Motion.Bounce : Motion.Stretch, 0,
-                (s, e) => { if (tabTarget <= 0) { notch.BeginAnimation(Notch.TabTallProperty, null); notch.SetValue(Notch.TabTallProperty, 0.0); } });
+                (s, e) => { if (tabTarget <= 0) { notch.BeginAnimation(Notch.TabTallProperty, null); notch.SetValue(Notch.TabTallProperty, 0.0); Follow(false); } });
         }
         double tallTarget = Notch.Low, tabTarget;
 
@@ -1360,14 +1435,58 @@ namespace MultiClaude
         }
         Chip tabbed;
 
-        // La languette suit la carte, qui s'élargit et glisse pendant que l'îlot se recentre.
-        void Track()
+        // La languette suit sa carte, 3 points plus large de chaque côté, avec un petit ressort : d'une carte à
+        // l'autre elle glisse au lieu de sauter. Le ressort ne tourne que pendant qu'une carte est ouverte.
+        double pullLeft, pullRight;
+        TimeSpan lastFrame;
+        bool following;
+
+        bool Target(out double left, out double right)
         {
             if (detailed != null) tabbed = detailed;
-            if (tabbed == null || !tabbed.IsVisible || notch.ActualWidth <= 0) return;
-            double middle = notch.ActualWidth / 2, left = tabbed.TranslatePoint(new Point(1, 0), notch).X - middle, right = left + tabbed.ActualWidth - 2;
-            if (Math.Abs(left - notch.TabLeft) > 0.2) notch.TabLeft = left;
-            if (Math.Abs(right - notch.TabRight) > 0.2) notch.TabRight = right;
+            left = right = 0;
+            if (tabbed == null || !tabbed.IsVisible || notch.ActualWidth <= 0) return false;
+            double middle = notch.ActualWidth / 2;
+            left = tabbed.TranslatePoint(new Point(0, 0), notch).X - middle - 3;
+            right = left + tabbed.ActualWidth + 6;
+            return true;
+        }
+
+        void Track(bool now)
+        {
+            double left, right;
+            if (!Target(out left, out right)) return;
+            notch.TabLeft = left;
+            notch.TabRight = right;
+            pullLeft = pullRight = 0;
+        }
+
+        void Follow(bool on)
+        {
+            if (on == following) return;
+            following = on;
+            lastFrame = TimeSpan.Zero;
+            if (on) CompositionTarget.Rendering += Spring;
+            else CompositionTarget.Rendering -= Spring;
+        }
+
+        void Spring(object sender, EventArgs e)
+        {
+            double left, right;
+            if (!Target(out left, out right)) return;
+            if (Motion.Reduced) { notch.TabLeft = left; notch.TabRight = right; return; }
+            var time = ((RenderingEventArgs)e).RenderingTime;
+            double step = lastFrame == TimeSpan.Zero ? 1 / 60.0 : Math.Max(0, Math.Min(0.05, (time - lastFrame).TotalSeconds));
+            lastFrame = time;
+            if (step <= 0) return;
+            const double stiff = 520, damp = 30;  // un peu sous l'amortissement critique : un léger rebond
+            double nextLeft = notch.TabLeft, nextRight = notch.TabRight;
+            pullLeft += ((left - nextLeft) * stiff - pullLeft * damp) * step;
+            pullRight += ((right - nextRight) * stiff - pullRight * damp) * step;
+            nextLeft += pullLeft * step;
+            nextRight += pullRight * step;
+            if (Math.Abs(nextLeft - notch.TabLeft) > 0.05) notch.TabLeft = nextLeft;
+            if (Math.Abs(nextRight - notch.TabRight) > 0.05) notch.TabRight = nextRight;
         }
 
         // --- Le détail d'un compte. Survol : un court délai évite d'ouvrir en passant ; d'un compte à
@@ -1379,6 +1498,13 @@ namespace MultiClaude
         {
             Chip chip;
             if (byKey.TryGetValue(Shell.KeyOf(alert), out chip)) chip.Flag(alert);
+        }
+
+        // Une alerte effacée depuis la notification disparaît aussi de sa carte.
+        public void Dismiss(Dictionary<string, object> alert)
+        {
+            Chip chip;
+            if (byKey.TryGetValue(Shell.KeyOf(alert), out chip)) chip.Drop(Ui.Int(alert, "id"));
         }
 
         public void Hover(Chip chip)
@@ -1410,7 +1536,6 @@ namespace MultiClaude
             Lift();
             // D'une carte à l'autre de même hauteur, rien ne s'anime : placer la languette et les hauteurs tout de suite.
             Restage();
-            Track();
             if (chip != null && IsMouseOver) notch.Wobble(Mouse.GetPosition(notch).X);
         }
 
@@ -1560,7 +1685,7 @@ namespace MultiClaude
             double scale = Scale;
             int width = (int)Math.Round(Width * scale), screen = Native.GetSystemMetrics(0);
             int half = (int)Math.Round((widest / 2 + 34) * scale);
-            int center = Math.Max(Math.Min(half, screen / 2), Math.Min(Math.Max(screen - half, screen / 2), (int)Math.Round(Settings.Center * screen)));
+            int center = screen / 2;  // toujours au milieu, comme une encoche
             Native.SetWindowPos(hwnd, Native.Topmost, center - width / 2, top, width, (int)Math.Round(Room * scale), Native.NoActivate);
         }
 
@@ -1576,8 +1701,11 @@ namespace MultiClaude
             return new Point(point.X, point.Y);
         }
 
+        // L'îlot reste centré : le glisser ne le déplace plus.
         void Drag(object sender, MouseEventArgs e)
         {
+            return;
+#pragma warning disable 0162
             if (e.LeftButton != MouseButtonState.Pressed) return;
             double moved = Pointer().X - pressed.X;
             if (!dragging && Math.Abs(moved) < 8 * Scale) return;
@@ -1586,6 +1714,7 @@ namespace MultiClaude
             if (Mouse.Captured == null) Mouse.Capture(this);  // garder le geste si le pointeur sort de l'îlot
             Settings.Center = Math.Max(0.02, Math.Min(0.98, origin + moved / Native.GetSystemMetrics(0)));
             Settle(edge);
+#pragma warning restore 0162
         }
 
         void Release(object sender, MouseButtonEventArgs e)
@@ -1675,6 +1804,8 @@ namespace MultiClaude
             foreground = pid;
             active = key;
             foreach (var chip in byKey.Values) chip.Highlight(chip.Key == key);
+            Chip looked;
+            if (key != null && byKey.TryGetValue(key, out looked)) looked.Looked();  // « a terminé » : sa fenêtre est sous les yeux
             Flow();
         }
 

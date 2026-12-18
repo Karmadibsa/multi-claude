@@ -215,7 +215,6 @@ namespace MultiClaude
             body.Children.Add(Switch("Réserver sa place en haut de l'écran", "Les fenêtres agrandies s'arrêtent sous l'îlot.", shell.Bar.Reserved, on => shell.Bar.Place(on)));
             body.Children.Add(Switch("Masquer l'îlot en plein écran", null, Settings.HideFullscreen, on => { Settings.HideFullscreen = on; shell.Bar.WatchFullscreen(); }));
             body.Children.Add(Switch("Lancer au démarrage de Windows", null, Settings.AtStartup, on => Settings.AtStartup = on));
-            body.Children.Add(Row(Push("Remettre l'îlot au centre", () => shell.Bar.Recenter())));
         }
 
         void Warnings(Panel body)

@@ -45,6 +45,14 @@ class AlertsTest(unittest.TestCase):
         self.read(3, NOON + 300)
         self.assertEqual(self.kinds(), ["low"])
 
+    def test_low_alert_names_its_limit_and_level(self):
+        # L'interface s'en sert pour effacer l'alerte quand le quota repasse au-dessus du seuil franchi.
+        self.read(80, NOON)
+        self.read(3, NOON + 300)
+        event = self.alerts.events[0]
+        self.assertEqual((event["group"], event["label"], event["left"], event["level"]), ("", "5h", 3, 5))
+        self.assertIn("level", self.alerts.state(NOON + 300)["events"][0])
+
     def test_first_reading_is_only_a_baseline(self):
         self.read(4, NOON)
         self.assertEqual(self.kinds(), [])
