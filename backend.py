@@ -53,6 +53,7 @@ sys.path.insert(0, str(HERE))
 os.environ[HOME_VAR] = str(DATA_HOME)
 import activity  # noqa: E402
 import alerts  # noqa: E402
+import diagnostic  # noqa: E402
 import history  # noqa: E402
 import engine  # noqa: E402
 import main as manager  # noqa: E402
@@ -152,6 +153,8 @@ class Backend:
         self.question: dict | None = None
         self.answer = None
         self.sent = ""
+        self.diagnostic: dict | None = None  # {"summary": [...], "text": "..."}, rempli à la demande
+        self.diagnosing = False
 
     def say(self, text: str, level: str = "info") -> None:
         self.messages.put(("status", text, level))
@@ -444,7 +447,7 @@ class Backend:
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
         return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
-                "question": self.question, "alerts": self.alerts.state(time.time()),
+                "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
                          for app in engine.APPS.values()]
@@ -527,6 +530,8 @@ class Backend:
             self.update = {"version": version, "url": url, "auto": auto, "step": ""}
         elif kind == "installed":
             self.update = {**self.update, "step": data[0]}
+        elif kind == "diagnosed":
+            self.diagnostic, self.diagnosing = data[0], False
         elif kind == "ask":
             self.question, self.answer = data
         elif kind == "refresh":
@@ -555,6 +560,8 @@ class Backend:
         elif kind == "history" and order.get("set") == "clear":
             self.history.clear()
             self.say("Historique effacé", "ok")
+        elif kind == "diagnostic":
+            self.diagnose()
         elif kind == "check_update":
             self.check_update()
         elif kind == "update":
@@ -568,6 +575,54 @@ class Backend:
                              daemon=True).start()
         elif app_key in DISPLAY and kind == "rename":
             self.rename((app_key, name), str(order.get("label") or ""))
+
+    # --- Diagnostic --- #
+    def diagnose(self) -> None:
+        """Rassemble le rapport (sans rien envoyer) : la recherche des applications peut prendre quelques secondes."""
+        if self.diagnosing:
+            return
+        self.diagnosing = True
+        rows, now = self.rows(), time.time()
+        snapshot = [(key, self.result(key), key in self.running) for key in rows]
+        names = [self.original(key) for key in rows] + [self.alias(key) for key in rows]
+
+        def work() -> None:
+            try:
+                facts = self.diagnostic_facts(snapshot, now)
+                report = diagnostic.build(facts, [n for n in names if n], str(Path.home()), now)
+                self.messages.put(("diagnosed", {"summary": diagnostic.summary(report), "text": diagnostic.render(report)}))
+            except Exception as error:  # le diagnostic ne doit jamais faire tomber le moteur
+                text = diagnostic.redact(f"Diagnostic impossible : {error}", names, str(Path.home()))
+                self.messages.put(("diagnosed", {"summary": [text], "text": text}))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def diagnostic_facts(self, snapshot: list, now: float) -> dict:
+        apps, accounts, count = [], [], 0
+        for app in engine.APPS.values():
+            exe = engine.find_app_exe(app=app)
+            mine = [item for item in snapshot if item[0][0] == app.key] if exe is not None else []
+            apps.append({"nom": app.display, "installee": exe is not None, "version": engine.app_version(exe),
+                         "ouverte": any(item[2] for item in mine), "comptes": len(mine)})
+            for key, result, running in mine:
+                count += 1
+                error = "" if result is None or result.ok else (result.error or "quota illisible")
+                kind, advice = diagnostic.cause(error, exe is not None)
+                accounts.append({"nom": f"Compte {count}", "application": app.display, "ouvert": running,
+                                 "dernier_releve": diagnostic.clock(result.checked_at) if result is not None and result.checked_at else "",
+                                 "erreur": error, "cause": kind, "conseil": advice})
+        if self.agy.installed:
+            count += 1
+            error = "" if self.agy.limits else self.agy.issue
+            kind, advice = diagnostic.cause(error)
+            apps.append({"nom": "Antigravity", "installee": True, "version": "", "ouverte": bool(self.agy.pids), "comptes": 1})
+            accounts.append({"nom": f"Compte {count}", "application": "Antigravity", "ouvert": bool(self.agy.pids),
+                             "dernier_releve": diagnostic.clock(self.agy.checked_at), "erreur": error, "cause": kind, "conseil": advice})
+        age = None if self.last_fetch is None else int(time.monotonic() - self.last_fetch)
+        return {"multi_claude": engine.MANAGER_VERSION, **diagnostic.system_facts(), "applications": apps, "comptes": accounts,
+                "moteur": {"etat": "actif" + (", lecture en cours" if self.fetching else ""),
+                           "dernier_cycle_il_y_a_s": age, "mise_a_jour": self.update["step"] or ("disponible" if self.update["version"] else "à jour")},
+                "fichiers": diagnostic.size_of(engine.RUNTIME_DIR)}
 
     # --- Actions --- #
     def open_antigravity(self) -> None:

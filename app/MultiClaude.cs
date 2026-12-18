@@ -559,6 +559,8 @@ namespace MultiClaude
 
         public bool Fresh;  // première ouverture après une mise à jour
         public Dictionary<string, object> Update { get { return last != null && last.ContainsKey("update") ? Ui.Map(last["update"]) : null; } }
+        public Dictionary<string, object> Diagnostic { get { return last != null && last.ContainsKey("diagnostic") ? Ui.Map(last["diagnostic"]) : null; } }
+        public bool Diagnosing { get { return Ui.Flag(last, "diagnosing"); } }
         public string HistoryFile { get { return Ui.Str(last, "history"); } }
         public bool CloseHidden { get { return last == null || Ui.Flag(last, "close_hidden"); } }
         public string Version { get { return Ui.Str(last, "version"); } }
