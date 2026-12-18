@@ -53,6 +53,8 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 
 <p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
 
+Une icône dans la zone de notification (près de l'horloge) montre ou masque l'îlot d'un clic ; son menu (clic droit) ouvre un compte, les Réglages, actualise les quotas ou quitte.
+
 La page **Réglages** a six rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes*, *Historique* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
 
 ### Reconnecter un compte Claude

@@ -1562,6 +1562,14 @@ namespace MultiClaude
             shell.Redraw();
         }
 
+        // L'icône de la zone de notification : masque l'îlot (et rend sa place réservée) ou le remet.
+        public void Toggle()
+        {
+            if (IsVisible) { Release(); Hide(); return; }
+            Show();
+            Place(Reserved);
+        }
+
         // Le menu général, sans passer par la souris.
         public void Summon()
         {

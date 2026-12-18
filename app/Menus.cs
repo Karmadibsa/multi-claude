@@ -362,28 +362,6 @@ namespace MultiClaude
         void Leave() { leaving = true; timer.Stop(); Vanish(); }
     }
 
-    // Notification Windows : elle passe par une icône dans la zone de notification, présente le temps de l'alerte.
-    static class Tray
-    {
-        static System.Windows.Forms.NotifyIcon icon;
-        static Action click;
-
-        public static void Show(string text, Action open)
-        {
-            click = open;
-            if (icon == null)
-            {
-                icon = new System.Windows.Forms.NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Program.Exe), Text = "Multi-Claude" };
-                icon.BalloonTipClicked += (s, e) => { var act = click; Hide(); if (act != null) act(); };
-                icon.BalloonTipClosed += (s, e) => Hide();
-            }
-            icon.Visible = true;
-            icon.ShowBalloonTip(8000, "Multi-Claude", text, System.Windows.Forms.ToolTipIcon.None);
-        }
-
-        public static void Hide() { if (icon != null) icon.Visible = false; }
-    }
-
     // Un résultat ou une erreur : s'efface tout seul, ou d'un clic. Ne prend jamais le focus.
     class Toast : Card
     {
