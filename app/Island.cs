@@ -9,6 +9,8 @@ using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -673,6 +675,117 @@ namespace MultiClaude
     }
 
     // Un compte dans l'îlot.
+    // Le détail d'un compte, sous l'îlot, au survol ou au clavier : le même contenu que l'ancienne infobulle,
+    // dans la couleur de l'îlot, comme s'il s'en écoulait. Une seule fenêtre pour tous les comptes : passer d'un
+    // compte à l'autre ne fait que changer son contenu et sa place.
+    class Peek
+    {
+        readonly Popup popup = new Popup { AllowsTransparency = true, Placement = PlacementMode.Relative, StaysOpen = true, Focusable = false };
+        readonly Border card = new Border { CornerRadius = new CornerRadius(4, 4, 13, 13), Padding = new Thickness(11, 7, 12, 9), Margin = new Thickness(10, 0, 10, 14), IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0) };
+        readonly ScaleTransform drop = new ScaleTransform();
+        readonly DispatcherTimer wait, leave;
+        readonly FrameworkElement strip;
+        Chip shown, wanted;
+
+        public Peek(FrameworkElement strip)
+        {
+            this.strip = strip;
+            var shadow = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = 0.45, Color = Colors.Black };
+            shadow.Freeze();
+            card.Effect = shadow;
+            card.RenderTransform = drop;
+            popup.Child = card;
+            popup.PlacementTarget = strip;
+            // La fenêtre du panneau n'a sa vraie place qu'une fois ouverte, et sa largeur suit le compte montré.
+            popup.Opened += (s, e) => strip.Dispatcher.BeginInvoke(new Action(Align), DispatcherPriority.Loaded);
+            card.SizeChanged += (s, e) => { if (e.WidthChanged) strip.Dispatcher.BeginInvoke(new Action(Align), DispatcherPriority.Loaded); };
+            wait = new DispatcherTimer(TimeSpan.FromMilliseconds(260), DispatcherPriority.Normal, (s, e) => { wait.Stop(); Show(wanted); }, strip.Dispatcher);
+            wait.Stop();
+            leave = new DispatcherTimer(TimeSpan.FromMilliseconds(140), DispatcherPriority.Normal, (s, e) => { leave.Stop(); Hide(); }, strip.Dispatcher);
+            leave.Stop();
+        }
+
+        // Centré sous le compte, collé au bas de l'îlot. Windows le ramène dans l'écran s'il déborde.
+        void Place()
+        {
+            if (shown == null || !shown.IsVisible) return;
+            card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            popup.HorizontalOffset = shown.TranslatePoint(new Point(shown.ActualWidth / 2, 0), strip).X - card.DesiredSize.Width / 2;
+            popup.VerticalOffset = Notch.Low - 2;
+            // Une fois affiché, mesurer l'écart réel et le rattraper (bord d'écran, arrondis d'échelle).
+            strip.Dispatcher.BeginInvoke(new Action(Align), DispatcherPriority.Loaded);
+        }
+
+        void Align()
+        {
+            if (!popup.IsOpen || shown == null || !shown.IsVisible || PresentationSource.FromVisual(card) == null) return;
+            var source = PresentationSource.FromVisual(strip);
+            double scale = source == null ? 1 : source.CompositionTarget.TransformToDevice.M11;
+            double gap = (shown.PointToScreen(new Point(shown.ActualWidth / 2, 0)).X - card.PointToScreen(new Point(card.ActualWidth / 2, 0)).X) / scale;
+            if (Math.Abs(gap) > 0.5) popup.HorizontalOffset += gap;
+        }
+
+        public Chip Shown { get { return shown; } }
+
+        // Le pointeur arrive sur un compte : un court délai évite d'ouvrir en passant ; d'un compte à l'autre, aucun.
+        public void Enter(Chip chip)
+        {
+            leave.Stop();
+            wanted = chip;
+            if (popup.IsOpen) { wait.Stop(); Show(chip); return; }
+            wait.Stop();
+            wait.Start();
+        }
+
+        public void Leave(Chip chip)
+        {
+            if (wanted == chip) wait.Stop();
+            leave.Start();
+        }
+
+        public void Show(Chip chip)
+        {
+            if (chip == null || !chip.IsVisible) { Hide(); return; }
+            bool fresh = !popup.IsOpen;
+            shown = chip;
+            card.Background = Look.Now.Tint == null ? Ui.Brush("Ground") : new SolidColorBrush(Color.FromArgb(0xF2, Look.Now.Tint.Value.R, Look.Now.Tint.Value.G, Look.Now.Tint.Value.B));
+            var body = chip.Details();
+            card.Child = body;
+            Place();
+            if (!fresh)
+            {
+                // D'un compte à l'autre : le panneau glisse sous le nouveau, son contenu se relève.
+                if (!Motion.Reduced) Flow.Cascade(body, 4);
+                return;
+            }
+            popup.IsOpen = true;
+            if (Motion.Reduced) { card.BeginAnimation(UIElement.OpacityProperty, null); card.Opacity = 1; drop.ScaleX = drop.ScaleY = 1; return; }
+            // Il s'écoule de l'îlot : la goutte s'allonge vers le bas, puis les lignes arrivent l'une après l'autre.
+            card.Opacity = 0;
+            drop.ScaleX = 0.9;
+            drop.ScaleY = 0.35;
+            Motion.Run(card, UIElement.OpacityProperty, 1, Motion.Quick, Motion.Out);
+            Motion.Run(drop, ScaleTransform.ScaleXProperty, 1, Motion.Slow, Motion.Bounce);
+            Motion.Run(drop, ScaleTransform.ScaleYProperty, 1, Motion.Slow, Motion.Bounce);
+            Flow.Cascade(body, -5);
+        }
+
+        // Le contenu du compte affiché a changé : le suivre sans refermer.
+        public void Refresh(Chip chip) { if (popup.IsOpen && chip == shown) card.Child = chip.Details(); }
+
+        public void Hide()
+        {
+            wait.Stop();
+            leave.Stop();
+            wanted = null;
+            if (!popup.IsOpen) return;
+            shown = null;
+            if (Motion.Reduced) { popup.IsOpen = false; return; }
+            Motion.Run(drop, ScaleTransform.ScaleYProperty, 0.5, Motion.Quick, Motion.Soft);
+            Motion.Run(card, UIElement.OpacityProperty, 0, Motion.Quick, Motion.Soft, 0, (s, e) => { if (shown == null) popup.IsOpen = false; });
+        }
+    }
+
     class Chip : Button
     {
         public readonly string Key;
@@ -691,8 +804,11 @@ namespace MultiClaude
         readonly SolidColorBrush tone = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0)), rim = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
         string mood = "";
 
+        readonly Shell shell;
+
         public Chip(string key, Shell shell)
         {
+            this.shell = shell;
             Key = key;
             app = key.Split('|')[0];
             Style = Ui.Style("Pill");
@@ -701,11 +817,12 @@ namespace MultiClaude
             Stage.Children.Add(Brief);
             Stage.Children.Add(Cell);
             Content = Stage;
-            ToolTipService.SetInitialShowDelay(this, 900);
-            ToolTipService.SetBetweenShowDelay(this, 0);
-            ToolTipService.SetShowDuration(this, 60000);
-            ToolTipService.SetPlacement(this, System.Windows.Controls.Primitives.PlacementMode.Bottom);
-            ToolTipService.SetVerticalOffset(this, 8);
+            MouseEnter += (s, e) => shell.Bar.Peek.Enter(this);
+            MouseLeave += (s, e) => shell.Bar.Peek.Leave(this);
+            GotKeyboardFocus += (s, e) => { if (InputManager.Current.MostRecentInputDevice is KeyboardDevice) shell.Bar.Peek.Show(this); };
+            LostKeyboardFocus += (s, e) => { if (shell.Bar.Peek.Shown == this) shell.Bar.Peek.Hide(); };
+            PreviewMouseDown += (s, e) => shell.Bar.Peek.Hide();
+            ContextMenuOpening += (s, e) => shell.Bar.Peek.Hide();
             Click += (s, e) => shell.Bar.Press(Key);
             ContextMenu = new ContextMenu();  // reconstruit à chaque ouverture ; répond aussi à la touche Menu
             ContextMenuOpening += (s, e) => { e.Handled = true; shell.Menus.Account(Key, this); };
@@ -859,9 +976,91 @@ namespace MultiClaude
             }
             if (limits.Count == 0 && !Ui.Flag(account, "loading")) tip.Append("\n" + Ui.Str(account, "issue"));
             if (stale != "") tip.Append("\n" + stale);
-            ToolTip = tip.ToString();
             description = tip.ToString().Replace("\n", ". ");
             Describe();
+            peek = account;
+            peekLimits = limits;
+            peekDoing = doing;
+            if (shell.Bar != null) shell.Bar.Peek.Refresh(this);
+        }
+
+        Dictionary<string, object> peek;
+        List<Dictionary<string, object>> peekLimits = new List<Dictionary<string, object>>();
+        string peekDoing = "";
+
+        // Ce que montre le détail sous l'îlot, en bref : le compte et son état, puis une ligne par quota
+        // (jauge, reste, remise à zéro, rythme). Le détail complet reste lu par le lecteur d'écran.
+        public StackPanel Details()
+        {
+            var body = new StackPanel();
+            Grid.SetIsSharedSizeScope(body, true);
+            if (peek == null) return body;
+            var head = new TextBlock { FontFamily = Ui.Font("Text"), FontSize = 12.5, TextWrapping = TextWrapping.NoWrap };
+            head.Inlines.Add(new Run(Ui.Str(peek, "label")) { FontWeight = FontWeights.SemiBold, Foreground = Ui.Brush("Ink") });
+            head.Inlines.Add(new Run("  " + (Running ? "ouvert" : "fermé") + (peekDoing == "" ? "" : ", " + peekDoing)) { Foreground = Ui.Brush("Muted"), FontSize = 11.5 });
+            body.Children.Add(head);
+            foreach (var limit in peekLimits)
+            {
+                int left = Ui.Int(limit, "left");
+                var row = new Grid { Margin = new Thickness(0, 5, 0, 0) };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "name" });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "value" });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var name = Ui.Text(Ui.Title(limit), 11.5, "Muted", true);
+                name.Margin = new Thickness(0, 0, 8, 0);
+                name.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(name);
+                var gauge = new Grid { VerticalAlignment = VerticalAlignment.Center };
+                gauge.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.Brush("Track") });
+                gauge.Children.Add(new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.Level(left), HorizontalAlignment = HorizontalAlignment.Left,
+                                                Width = left <= 0 ? 0 : Math.Max(4, 58 * Math.Min(100, left) / 100.0) });
+                Grid.SetColumn(gauge, 1);
+                row.Children.Add(gauge);
+                var value = Ui.Text(left + " %", 12, "Ink", true);
+                value.Margin = new Thickness(8, 0, 0, 0);
+                value.TextAlignment = TextAlignment.Right;
+                value.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(value, 2);
+                row.Children.Add(value);
+                var words = new List<string>();
+                var reset = Ui.Str(limit, "reset");
+                if (reset != "") words.Add("↻ " + reset);
+                var pace = Short(limit);
+                if (pace != "") words.Add(pace);
+                if (words.Count > 0)
+                {
+                    var more = Ui.Text(string.Join("  ·  ", words.ToArray()), 11.5, "Muted");
+                    more.Margin = new Thickness(9, 0, 0, 0);
+                    more.VerticalAlignment = VerticalAlignment.Center;
+                    Grid.SetColumn(more, 3);
+                    row.Children.Add(more);
+                }
+                body.Children.Add(row);
+            }
+            if (peekLimits.Count == 0 && !Ui.Flag(peek, "loading") && Ui.Str(peek, "issue") != "") body.Children.Add(Note(Ui.Str(peek, "issue")));
+            if (Ui.Str(peek, "stale") != "") body.Children.Add(Note(Ui.Str(peek, "stale")));
+            return body;
+        }
+
+        // Le rythme en deux mots : « vide vers 16 h 40 » ou « tient ».
+        static string Short(Dictionary<string, object> limit)
+        {
+            var pace = Ui.Pace(limit);
+            if (pace == "") return "";
+            if (pace.Contains("tient")) return "tient jusqu'au reset";
+            var at = pace.IndexOf("vide vers ");
+            var cut = pace.IndexOf(" (");
+            return at < 0 ? "" : cut > at ? pace.Substring(at, cut - at) : pace.Substring(at);
+        }
+
+        static TextBlock Note(string text)
+        {
+            var note = Ui.Text(text, 11.5, "Muted");
+            note.Margin = new Thickness(0, 5, 0, 0);
+            note.TextWrapping = TextWrapping.Wrap;
+            note.MaxWidth = 300;
+            return note;
         }
     }
 
@@ -933,6 +1132,7 @@ namespace MultiClaude
     {
         const double Room = 88;  // hauteur de fenêtre : l'encoche, son ombre et la loupe
         readonly Shell shell;
+        public readonly Peek Peek;
         readonly Notch notch = new Notch { Height = Room, VerticalAlignment = VerticalAlignment.Top };
         readonly Pane pane;
         readonly StackPanel chips = new StackPanel { Orientation = Orientation.Horizontal };
@@ -1021,6 +1221,7 @@ namespace MultiClaude
             strip.Children.Add(chips);
             layers.Children.Add(strip);
             Content = layers;
+            Peek = new Peek(strip);
 
             MouseEnter += (s, e) => { folding.Stop(); Unfold(); if (!Motion.Reduced) Swell(e.GetPosition(notch).X); };
             MouseMove += (s, e) =>
@@ -1028,7 +1229,8 @@ namespace MultiClaude
                 Magnify(e.GetPosition(chips).X);
                 if (!Motion.Reduced) Motion.Run(notch, Notch.PointerProperty, e.GetPosition(notch).X, 260);  // le renflement suit, un peu en retard
             };
-            MouseLeave += (s, e) => { Magnify(double.NaN); Motion.Run(notch, Notch.BulgeProperty, 0, Motion.Long, Motion.Bounce); folding.Start(); };
+            Deactivated += (s, e) => { if (!IsMouseOver) Peek.Hide(); };
+            MouseLeave += (s, e) => { Peek.Leave(null); Magnify(double.NaN); Motion.Run(notch, Notch.BulgeProperty, 0, Motion.Long, Motion.Bounce); folding.Start(); };
             PreviewMouseLeftButtonDown += (s, e) =>
             {
                 pressed = Pointer();
@@ -1063,6 +1265,7 @@ namespace MultiClaude
             Microsoft.Win32.SystemEvents.SessionSwitch += Lock;
             Closed += (s, e) =>
             {
+                Peek.Hide();
                 foreach (var chip in byKey.Values) chip.Rest(true);  // ses vagues s'arrêtent avec lui
                 Microsoft.Win32.SystemEvents.SessionSwitch -= Lock;  // événement global : il garderait l'îlot en mémoire
                 slow.Stop();
@@ -1261,6 +1464,7 @@ namespace MultiClaude
             double moved = Pointer().X - pressed.X;
             if (!dragging && Math.Abs(moved) < 8 * Scale) return;
             dragging = true;
+            Peek.Hide();
             if (Mouse.Captured == null) Mouse.Capture(this);  // garder le geste si le pointeur sort de l'îlot
             Settings.Center = Math.Max(0.02, Math.Min(0.98, origin + moved / Native.GetSystemMetrics(0)));
             Settle(edge);

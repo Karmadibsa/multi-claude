@@ -90,7 +90,7 @@ Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* 
 
 La rubrique **Historique** des réglages trace, pour chaque compte, ce qui restait sur chaque quota pendant les dernières 24 heures ou les 7 derniers jours. Une courbe s'arrête à chaque remise à zéro et à chaque période sans relevé (PC éteint, application fermée). Le survol, ou les flèches du clavier, donnent la valeur à chaque instant. L'historique s'exporte en CSV et s'efface d'un bouton. Il est gardé 30 jours dans `data/quota-history.jsonl`, sur ce PC seulement.
 
-Quand un compte consomme régulièrement, son infobulle et l'historique indiquent **à quelle heure il serait vide au rythme actuel**, ou qu'il tiendra jusqu'à la remise à zéro. Le rythme est mesuré sur les 2 dernières heures et les 45 dernières minutes : quand les deux diffèrent, une fourchette est donnée. Rien n'est affiché après une pause de 45 minutes, sans relevé récent, ou quand la baisse est trop faible pour être mesurée. C'est une estimation, pas une promesse : le service peut compter autrement.
+Quand un compte consomme régulièrement, le panneau qui sort de l'îlot au survol et l'historique indiquent **à quelle heure il serait vide au rythme actuel**, ou qu'il tiendra jusqu'à la remise à zéro. Le rythme est mesuré sur les 2 dernières heures et les 45 dernières minutes : quand les deux diffèrent, l'historique donne une fourchette. Rien n'est affiché après une pause de 45 minutes, sans relevé récent, ou quand la baisse est trop faible pour être mesurée. C'est une estimation, pas une promesse : le service peut compter autrement.
 
 ### Mises à jour
 

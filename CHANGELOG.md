@@ -4,6 +4,7 @@
 
 ## Multi-Claude, prochaine version
 
+- Au survol d'un compte, un petit panneau sort de l'îlot : chaque quota avec sa jauge, sa remise à zéro et le rythme actuel. Il remplace l'infobulle Windows et s'ouvre aussi au clavier.
 - Nouvelle rubrique « Historique » : ce qui restait sur chaque quota, sur 24 heures ou 7 jours, avec export CSV. Gardé 30 jours sur ce PC.
 - L'infobulle d'un compte annonce à quelle heure il serait vide au rythme actuel, ou qu'il tiendra jusqu'à la remise à zéro.
 
