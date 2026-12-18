@@ -9,6 +9,7 @@
 - Une alerte entoure la carte de son compte d'une bordure de sa couleur jusqu'à ce qu'on l'ouvre ; son texte s'affiche dans le détail, avec une croix pour l'effacer (et « Tout effacer » s'il y en a plusieurs). Le message qui l'annonce a aussi une croix par ligne.
 - Une alerte s'efface seule quand elle n'est plus vraie : quota remonté au-dessus du seuil ou remis à zéro, session qui ne t'attend plus, compte reconnecté, travail repris ou fenêtre du compte regardée.
 - La carte ouverte prend la couleur de l'îlot ; d'une carte à l'autre, l'îlot glisse sous la nouvelle avec un léger rebond.
+- Antigravity affiche aussi quand il travaille (couleur verte, alerte « a terminé »), comme Claude et Codex.
 - L'îlot reste toujours centré en haut de l'écran : il ne se déplace plus en le glissant, et les boutons « Centrer » disparaissent.
 - Jauges plus parlantes : vert, jaune sous 20 %, orange sous 10 %, rouge sous 5 %, rouge foncé sous 2 %.
 - Nouvelle rubrique « Historique » : ce qui restait sur chaque quota, sur 24 heures ou 7 jours, avec export CSV. Gardé 30 jours sur ce PC.

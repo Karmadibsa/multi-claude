@@ -459,8 +459,8 @@ namespace MultiClaude
             int busy = Ui.Int(account, "busy"), waiting = Ui.Int(account, "waiting"), idle = Ui.Int(account, "idle");
             var parts = new List<string>();
             if (busy > 0) parts.Add(busy + " en cours");
-            // Codex ne montre que ses tâches en cours : ni attente, ni nombre de sessions inactives.
-            if (Ui.Str(account, "app") != "codex")
+            // Codex et Antigravity ne montrent que leur travail en cours : ni attente, ni sessions inactives.
+            if (Ui.Str(account, "app") == "claude")
             {
                 if (waiting > 0) parts.Add(waiting + " en attente");
                 if (idle > 0) parts.Add(idle + (idle > 1 ? " inactives" : " inactive"));
