@@ -563,6 +563,7 @@ namespace MultiClaude
         // Milieu de l'îlot, en part de la largeur d'écran.
         static double center = -1;
         public static double Center { get { return center >= 0 ? center : center = Read("Center", 500) / 1000.0; } set { center = value; } }
+        public static void Reload() { center = -1; }
         public static void SaveCenter() { Write("Center", (int)Math.Round(Center * 1000)); }
 
         // Présence d'un compte dans l'îlot : « open » (si sa fenêtre est ouverte, par défaut), « always », « never ».
@@ -631,7 +632,7 @@ namespace MultiClaude
         Toast toast;
         SettingsPage page;
         Notice notice;
-        int rung;
+        int rung, restoredSeen = -1;
         readonly List<Dictionary<string, object>> held = new List<Dictionary<string, object>>();
         Dictionary<string, object> last;
 
@@ -676,8 +677,12 @@ namespace MultiClaude
             }
             if (state.ContainsKey("engine_failed")) { Say("Le moteur des quotas ne redémarre pas après 5 essais. Menu de l'îlot > Relancer le moteur, ou quitte et relance Multi-Claude.", "error"); return; }
             bool interrupted = Interrupted;
+            int restored = Ui.Int(state, "restored");
+            bool imported = restoredSeen >= 0 && restored != restoredSeen;  // réglages restaurés : relire le registre
+            restoredSeen = restored;
             last = state;
             if (Ui.Flag(state, "saving") != Saver.On) Engine.Send("do", "saver", "value", Saver.On);  // aussi après un redémarrage du moteur
+            if (imported) { Settings.Reload(); Restyle(Settings.Style); }
             Bar.Apply(state);
             Tray.Update();
             if (page != null) page.Refresh();

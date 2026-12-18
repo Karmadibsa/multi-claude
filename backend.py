@@ -56,6 +56,7 @@ os.environ[HOME_VAR] = str(DATA_HOME)
 import activity  # noqa: E402
 import alerts  # noqa: E402
 import diagnostic  # noqa: E402
+import backup  # noqa: E402
 import history  # noqa: E402
 import relaunch  # noqa: E402
 import engine  # noqa: E402
@@ -172,6 +173,7 @@ class Backend:
         self.question: dict | None = None
         self.answer = None
         self.sent = ""
+        self.restored = 0  # change à chaque restauration de réglages : l'interface relit le registre
         self.last_beat = 0.0
         self.diagnostic: dict | None = None  # {"summary": [...], "text": "..."}, rempli à la demande
         self.diagnosing = False
@@ -485,7 +487,7 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "offer_relaunch": self.offer_relaunch, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "restored": self.restored, "offer_relaunch": self.offer_relaunch, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "diagnostic": self.diagnostic, "diagnosing": self.diagnosing, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
@@ -610,6 +612,8 @@ class Backend:
             self.set_close_hidden(order.get("value") is True)
         elif kind == "offer_relaunch":
             self.set_offer_relaunch(order.get("value") is True)
+        elif kind == "backup":
+            self.backup(str(order.get("set")), str(order.get("path") or ""))
         elif kind == "history" and order.get("set") == "clear":
             self.history.clear()
             self.say("Historique effacé", "ok")
@@ -676,6 +680,39 @@ class Backend:
                 "moteur": {"etat": "actif" + (", lecture en cours" if self.fetching else ""),
                            "dernier_cycle_il_y_a_s": age, "mise_a_jour": self.update["step"] or ("disponible" if self.update["version"] else "à jour")},
                 "fichiers": diagnostic.size_of(engine.RUNTIME_DIR)}
+
+    # --- Sauvegarde des réglages --- #
+    def backup(self, what: str, path: str) -> None:
+        data, registry = engine.RUNTIME_DIR, backup.WinRegistry()
+
+        def work() -> None:
+            try:
+                if what == "export":
+                    count = backup.export(data, registry, engine.MANAGER_VERSION, Path(path))
+                    self.say(f"Réglages exportés : {count} valeurs. Aucune connexion n'y figure.", "ok")
+                    return
+                source = backup.latest(data) if what == "undo" else Path(path)
+                if source is None:
+                    raise backup.Refused("Aucune restauration à annuler.")
+                todo, notes, text = backup.preview(data, registry, source)
+                if not self.ask("", None, text, "Restaurer"):
+                    self.say("Restauration annulée, rien n'a changé")
+                    return
+                backup.snapshot(data, registry, engine.MANAGER_VERSION)
+                backup.apply(data, registry, todo, engine._write_atomic)
+                self.labels = self.load_labels()
+                self.alerts.load()
+                self.close_hidden = self.load_options().get("close_hidden", True) is not False
+                self.restored += 1
+                self.say(f"Réglages restaurés : {len(todo)} changés" + (f", {len(notes)} ignorés" if notes else ""), "ok")
+            except backup.Refused as error:
+                self.say(str(error), "error")
+            except (OSError, RuntimeError, ValueError) as error:
+                self.say(f"Restauration impossible, tes réglages sont remis comme avant ({error.__class__.__name__}).", "error")
+            finally:
+                self.messages.put(("changed",))
+
+        self.actions.submit(work)
 
     # --- Actions --- #
     def open_antigravity(self) -> None:

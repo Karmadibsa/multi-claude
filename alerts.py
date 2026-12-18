@@ -34,6 +34,19 @@ def number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def valid_setting(name: str, value) -> bool:
+    """Un réglage connu, avec une valeur du bon genre."""
+    if name in (*KINDS, "windows", "night"):
+        return isinstance(value, bool)
+    if name == "quiet_until":
+        return number(value)
+    if name == "levels":
+        return isinstance(value, list) and all(level in LEVELS for level in value)
+    if name == "muted":
+        return isinstance(value, list) and all(isinstance(key, str) for key in value)
+    return False
+
+
 class Alerts:
     def __init__(self, path: Path, write) -> None:
         self.path, self.write = path, write
@@ -72,16 +85,7 @@ class Alerts:
             pass  # les alertes continuent ; au pire, l'une d'elles se répétera après un redémarrage
 
     def accept(self, name: str, value) -> bool:
-        if name in (*KINDS, "windows", "night"):
-            valid = isinstance(value, bool)
-        elif name == "quiet_until":
-            valid = number(value)
-        elif name == "levels":
-            valid = isinstance(value, list) and all(level in LEVELS for level in value)
-        elif name == "muted":
-            valid = isinstance(value, list) and all(isinstance(key, str) for key in value)
-        else:
-            valid = False
+        valid = valid_setting(name, value)
         if valid:
             self.settings[name] = value
         return valid
