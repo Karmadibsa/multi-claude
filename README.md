@@ -89,6 +89,10 @@ Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d
 
 Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
 
+### Mode économie
+
+Le réglage **Mode économie** a trois choix : *Auto* (par défaut), *Toujours* et *Jamais*. En *Auto*, il s'active sur batterie ou quand l'économie d'énergie de Windows est en route. Actif, Multi-Claude relève l'activité toutes les 6 s au lieu de 2, scanne les fenêtres toutes les 45 s au lieu de 15, lit les quotas toutes les 15 min au lieu de 5, remplace le verre flouté par la teinte seule et coupe les animations. Les alertes restent actives ; l'heure du dernier relevé reste affichée. Le changement de source est détecté par Windows, l'économie d'énergie par une lecture par minute.
+
 ### Historique et temps restant
 
 La rubrique **Historique** des réglages trace, pour chaque compte, ce qui restait sur chaque quota pendant les dernières 24 heures ou les 7 derniers jours. Une courbe s'arrête à chaque remise à zéro et à chaque période sans relevé (PC éteint, application fermée). Le survol, ou les flèches du clavier, donnent la valeur à chaque instant. L'historique s'exporte en CSV et s'efface d'un bouton. Il est gardé 30 jours dans `data/quota-history.jsonl`, sur ce PC seulement.

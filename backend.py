@@ -63,6 +63,10 @@ del os.environ[HOME_VAR]  # ne pas le transmettre aux applications lancées
 QUOTA_SECONDS = 300
 SCAN_SECONDS = 15
 ACTIVITY_SECONDS = 2
+# Mode économie (sur batterie ou à la demande) : relevés plus espacés, mêmes informations.
+SAVING_QUOTA_SECONDS = 900
+SAVING_SCAN_SECONDS = 45
+SAVING_ACTIVITY_SECONDS = 6
 HIDDEN_SECONDS = 90  # sans fenêtre et sans travail depuis ce temps : le compte tourne pour rien en arrière-plan
 UPDATE_SECONDS = 6 * 3600  # une requête à GitHub, sans rien y envoyer
 AGY = ("antigravity", None)
@@ -88,6 +92,13 @@ UPDATE_ERRORS = {
     "Could not write": "Le dossier de Multi-Claude est protégé en écriture.",
     "A file could not": "Un fichier est utilisé par un autre programme.",
 }
+
+
+def pace(saving: bool) -> dict[str, int]:
+    """Secondes entre deux passages : activité, scan des fenêtres, relevé des quotas."""
+    if saving:
+        return {"activity": SAVING_ACTIVITY_SECONDS, "scan": SAVING_SCAN_SECONDS, "quota": SAVING_QUOTA_SECONDS}
+    return {"activity": ACTIVITY_SECONDS, "scan": SCAN_SECONDS, "quota": QUOTA_SECONDS}
 
 
 def update_error(text: str) -> str:
@@ -145,6 +156,7 @@ class Backend:
         self.hidden_since: dict[Key, float] = {}
         self.shown: set[int] = set()
         self.fetching = False
+        self.saving = False  # l'îlot demande le mode économie (batterie, économie d'énergie ou choix de l'utilisateur)
         self.next_fetch = self.next_scan = self.next_check = 0.0
         self.update = {"version": "", "url": "", "auto": False, "step": ""}  # step : checking, installing, ready
         self.last_fetch: float | None = None
@@ -152,6 +164,18 @@ class Backend:
         self.question: dict | None = None
         self.answer = None
         self.sent = ""
+
+    def pace(self, name: str) -> int:
+        return pace(self.saving)[name]
+
+    def set_saving(self, on: bool) -> None:
+        if on == self.saving:
+            return
+        self.saving = on
+        self.agy.every = self.pace("quota")
+        now = time.monotonic()  # ramener les échéances déjà posées à la nouvelle cadence
+        self.next_fetch = min(self.next_fetch, now + self.pace("quota"))
+        self.next_scan = min(self.next_scan, now + self.pace("scan"))
 
     def say(self, text: str, level: str = "info") -> None:
         self.messages.put(("status", text, level))
@@ -210,7 +234,7 @@ class Backend:
         if self.fetching:
             return
         self.fetching = True
-        self.next_fetch = time.monotonic() + QUOTA_SECONDS
+        self.next_fetch = time.monotonic() + self.pace("quota")
 
         def one(app: engine.App) -> None:
             try:
@@ -244,7 +268,7 @@ class Backend:
             return engine.all_running_instances()
 
     def scan(self) -> None:
-        self.next_scan = time.monotonic() + SCAN_SECONDS
+        self.next_scan = time.monotonic() + self.pace("scan")
 
         def work() -> None:
             with self.scan_lock:
@@ -332,7 +356,7 @@ class Backend:
                 self.messages.put(("work", work, shown))
             except (OSError, RuntimeError, ValueError):
                 pass  # un fichier a changé pendant la lecture : on recommence au prochain passage
-            time.sleep(ACTIVITY_SECONDS)
+            time.sleep(self.pace("activity"))
 
     def load_options(self) -> dict:
         try:
@@ -406,7 +430,7 @@ class Backend:
     def antigravity(self) -> dict:
         limits, opened = self.agy.current(), bool(self.agy.pids)
         issue = "" if limits else self.agy.issue or ("" if opened else "ouvre Antigravity pour lire ses quotas")
-        old = limits and (not opened or time.time() - self.agy.checked_at > 2 * QUOTA_SECONDS)
+        old = limits and (not opened or time.time() - self.agy.checked_at > 2 * self.pace("quota"))
         return {
             "app": AGY[0], "icon": self.icons.get(AGY[0], ""), "name": None, "label": self.label(AGY), "original": self.original(AGY),
             "short": self.label(AGY), "pids": self.agy.pids, "running": opened,
@@ -423,7 +447,7 @@ class Backend:
         result = self.result(key)
         ok = result is not None and result.ok
         issue = "" if result is None or ok else ERRORS.get(result.error, result.error or "quota illisible")
-        old = ok and time.time() - result.checked_at > 2 * QUOTA_SECONDS
+        old = ok and time.time() - result.checked_at > 2 * self.pace("quota")
         return {
             "app": key[0], "name": key[1], "label": self.label(key), "original": self.original(key),
             "pids": self.running.get(key, []),
@@ -443,7 +467,7 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "saving": self.saving, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
@@ -479,7 +503,7 @@ class Backend:
         threading.Thread(target=self.find_icons, daemon=True).start()
         while True:
             try:
-                self.handle(*self.messages.get(timeout=2))
+                self.handle(*self.messages.get(timeout=self.pace("activity")))
                 while True:
                     self.handle(*self.messages.get_nowait())
             except Empty:
@@ -550,6 +574,8 @@ class Backend:
             self.alerts.push("done", (app_key, name), "Voilà à quoi ressemble une alerte", time.time())
         elif kind == "alerts":
             self.alerts.change(order, time.time())
+        elif kind == "saver":
+            self.set_saving(order.get("value") is True)
         elif kind == "close_hidden":
             self.set_close_hidden(order.get("value") is True)
         elif kind == "history" and order.get("set") == "clear":

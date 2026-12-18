@@ -197,6 +197,24 @@ namespace MultiClaude
             body.Children.Add(Choice(Motion.Levels, Settings.Motion, rank => { Settings.Motion = rank; shell.Retime(); }));
             Head(body, "Vitesse des animations", null);
             body.Children.Add(Choice(Motion.Speeds, Settings.Speed, rank => { Settings.Speed = rank; shell.Retime(); }));
+
+            Head(body, "Mode économie", "Relevés moins fréquents, verre simplifié et animations coupées. « Auto » l'active sur batterie ou en économie d'énergie Windows.");
+            body.Children.Add(Choice(Saver.Modes, Settings.Saver, rank => { Settings.Saver = rank; Saver.Update(); ShowSaver(); }));
+            saverHint = Ui.Text("", 12.5, "Muted");
+            saverHint.Margin = new Thickness(0, 10, 0, 0);
+            saverHint.TextWrapping = TextWrapping.Wrap;
+            body.Children.Add(saverHint);
+            ShowSaver();
+            Saver.Changed -= ShowSaver;
+            Saver.Changed += ShowSaver;
+            Closed += (s, e) => Saver.Changed -= ShowSaver;
+        }
+
+        TextBlock saverHint;
+        void ShowSaver()
+        {
+            if (saverHint == null) return;
+            saverHint.Text = Saver.On ? "Mode économie actif (" + Saver.Reason + ") : relevés espacés, verre et animations réduits." : "Mode économie inactif : tout tourne normalement.";
         }
 
         void Place(Panel body)

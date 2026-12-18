@@ -4,6 +4,7 @@
 
 ## Multi-Claude, prochaine version
 
+- Nouveau mode économie (Réglages > Apparence) : *Auto* (sur batterie ou en économie d'énergie Windows), *Toujours* ou *Jamais*. Actif, il espace les relevés (activité 6 s, fenêtres 45 s, quotas 15 min), remplace le verre flouté par la teinte seule et coupe les animations. Un texte dans les réglages dit quand il est actif.
 - Un compte dont la fenêtre est fermée mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail, pour libérer la mémoire. Réglable dans Réglages > Comptes.
 - Au survol d'un compte, sa carte s'agrandit et l'îlot descend sous elle seulement, en rebondissant : chaque quota avec sa jauge, sa remise à zéro et le rythme actuel. Elle remplace l'infobulle Windows et s'ouvre aussi au clavier.
 - Une alerte entoure la carte de son compte d'une bordure de sa couleur jusqu'à ce qu'on l'ouvre ; son texte s'affiche dans le détail, avec une croix pour l'effacer (et « Tout effacer » s'il y en a plusieurs). Le message qui l'annonce a aussi une croix par ligne.

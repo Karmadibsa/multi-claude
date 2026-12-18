@@ -1355,7 +1355,7 @@ namespace MultiClaude
                 callback = Native.RegisterWindowMessage("MultiClaudeAppBar");
                 HwndSource.FromHwnd(hwnd).AddHook(Hook);
                 Place(Settings.Reserve);
-                if (Look.Now.Tint != null) pane.Backdrop = backdrop = new Backdrop(hwnd, Look.Now.Tint.Value, pane.InvalidateVisual);
+                if (Look.Now.Tint != null && !Saver.On) pane.Backdrop = backdrop = new Backdrop(hwnd, Look.Now.Tint.Value, pane.InvalidateVisual);
             };
             StateChanged += (s, e) =>
             {
@@ -1610,7 +1610,7 @@ namespace MultiClaude
         public void Reglass()
         {
             if (backdrop != null) backdrop.Stop();
-            pane.Backdrop = backdrop = Look.Now.Tint == null ? null : new Backdrop(hwnd, Look.Now.Tint.Value, pane.InvalidateVisual);
+            pane.Backdrop = backdrop = Look.Now.Tint == null || Saver.On ? null : new Backdrop(hwnd, Look.Now.Tint.Value, pane.InvalidateVisual);
             pane.InvalidateVisual();
         }
 
