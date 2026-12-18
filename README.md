@@ -53,7 +53,7 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 
 <p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
 
-La page **Réglages** a six rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes*, *Historique* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
+La page **Réglages** a six rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes*, *Historique* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite. Dans *Îlot*, des raccourcis clavier globaux (par défaut Ctrl+Alt+I afficher/masquer, Ctrl+Alt+X agrandir/réduire, Ctrl+Alt+R actualiser, Ctrl+Alt+P réglages) se changent ou se désactivent un par un ; une combinaison déjà prise par une autre application est signalée et refusée. Sur un clavier AZERTY, Ctrl+Alt équivaut à AltGr : évite les combinaisons qui tapent un caractère (Ctrl+Alt+E donne €).
 
 ### Reconnecter un compte Claude
 

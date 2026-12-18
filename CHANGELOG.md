@@ -4,6 +4,7 @@
 
 ## Multi-Claude, prochaine version
 
+- Raccourcis clavier globaux, même quand une autre application a le focus : Ctrl+Alt+I affiche ou masque l'îlot, Ctrl+Alt+X l'agrandit ou le réduit, Ctrl+Alt+R actualise les quotas, Ctrl+Alt+P ouvre les réglages. Chacun se change ou se désactive dans Réglages > Îlot ; si une combinaison est déjà prise par une autre application, un message le dit et l'ancienne reste.
 - Un compte dont la fenêtre est fermée mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail, pour libérer la mémoire. Réglable dans Réglages > Comptes.
 - Au survol d'un compte, sa carte s'agrandit et l'îlot descend sous elle seulement, en rebondissant : chaque quota avec sa jauge, sa remise à zéro et le rythme actuel. Elle remplace l'infobulle Windows et s'ouvre aussi au clavier.
 - Une alerte entoure la carte de son compte d'une bordure de sa couleur jusqu'à ce qu'on l'ouvre ; son texte s'affiche dans le détail, avec une croix pour l'effacer (et « Tout effacer » s'il y en a plusieurs). Le message qui l'annonce a aussi une croix par ligne.

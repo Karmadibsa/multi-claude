@@ -555,6 +555,7 @@ namespace MultiClaude
             Engine = new Engine(backend, Receive);
             Bar.Show();
             Engine.Start();
+            Keys.Start(this);
         }
 
         public bool Fresh;  // première ouverture après une mise à jour
@@ -732,6 +733,7 @@ namespace MultiClaude
 
         public void Quit()
         {
+            Keys.Stop();
             Tray.Hide();
             Engine.Stop();
             Bar.Close();
