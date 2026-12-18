@@ -554,6 +554,7 @@ namespace MultiClaude
             Bar = new Island(this);
             Engine = new Engine(backend, Receive);
             Bar.Show();
+            Tray.Start(this);
             Engine.Start();
         }
 
@@ -572,6 +573,7 @@ namespace MultiClaude
             bool interrupted = Interrupted;
             last = state;
             Bar.Apply(state);
+            Tray.Update();
             if (page != null) page.Refresh();
             if (Interrupted && !interrupted) Say("Une connexion Claude est en cours ou a été interrompue. Pour la restaurer : bouton rond de l'îlot.", "error");
 
@@ -654,7 +656,7 @@ namespace MultiClaude
             var fresh = held.Where(a => !(KeyOf(a) == Bar.Active && (Ui.Str(a, "kind") == "waiting" || Ui.Str(a, "text").EndsWith(" a terminé")))).ToList();
             held.Clear();
             if (fresh.Count == 0) return;
-            if (Ui.Flag(Alerts, "windows")) Tray.Show(string.Join("\n", fresh.Select(a => Ui.Str(a, "text")).Take(3).ToArray()), () => Show(KeyOf(fresh[0])));
+            if (Ui.Flag(Alerts, "windows")) Tray.Notify(string.Join("\n", fresh.Select(a => Ui.Str(a, "text")).Take(3).ToArray()), () => Show(KeyOf(fresh[0])));
             if (notice != null && notice.Add(fresh)) return;  // déjà affiché : les lignes s'y ajoutent
             if (toast != null) toast.Close();
             var next = notice = new Notice(fresh, Show) { Dismissed = Bar.Dismiss };
@@ -671,9 +673,10 @@ namespace MultiClaude
             Settings.Style = style;
             Motion.Load();
             Look.Use(style);
+            bool hidden = !Bar.IsVisible;
             Bar.Close();
             Bar = new Island(this, open, pinned);
-            Bar.Show();
+            if (!hidden) Bar.Show();
             Redraw();
             if (page != null) page.Repaint();
         }
