@@ -23,6 +23,7 @@ namespace MultiClaude
         ScrollViewer view;
         Grid root, stage;
         Glider rail;
+        bool capturing;  // une combinaison de touches est en cours de saisie
 
         public SettingsPage(Shell shell, string tab)
         {
@@ -37,7 +38,7 @@ namespace MultiClaude
             UseLayoutRounding = true;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
             SourceInitialized += (s, e) => Frame();
-            PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) Close(); };
+            PreviewKeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape && !capturing) Close(); };
             Build();
         }
 
@@ -233,6 +234,64 @@ namespace MultiClaude
             body.Children.Add(Switch("Réserver sa place en haut de l'écran", "Les fenêtres agrandies s'arrêtent sous l'îlot.", shell.Bar.Reserved, on => shell.Bar.Place(on)));
             body.Children.Add(Switch("Masquer l'îlot en plein écran", null, Settings.HideFullscreen, on => { Settings.HideFullscreen = on; shell.Bar.WatchFullscreen(); }));
             body.Children.Add(Switch("Lancer au démarrage de Windows", null, Settings.AtStartup, on => Settings.AtStartup = on));
+
+            Head(body, "Raccourcis clavier", "Ils marchent même quand une autre application a le focus. Clique sur une combinaison, puis tape la nouvelle (Échap annule).");
+            foreach (var one in Keys.All) Shortcuts(body, one);
+        }
+
+        // Une ligne par raccourci : son nom, sa combinaison (à retaper), sa désactivation, et le message si elle est prise.
+        void Shortcuts(Panel body, Shortcut one)
+        {
+            var line = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+            var message = Ui.Text(Keys.Error(one.Id), 12, "Low");
+            message.TextWrapping = TextWrapping.Wrap;
+            message.Margin = new Thickness(0, 2, 0, 4);
+            message.Visibility = message.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+            Action<string> report = text => { message.Text = text; message.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible; };
+
+            Button combo = null;
+            Action show = () => { var now = Keys.Get(one.Id); combo.Content = now == "" ? "Désactivé" : now; };
+            combo = Ui.Button("", "Soft", (s, e) =>
+            {
+                capturing = true;
+                combo.Content = "Tape la combinaison…";
+            }, one.Label);
+            combo.MinWidth = 150;
+            combo.LostKeyboardFocus += (s, e) => { if (capturing) { capturing = false; show(); } };
+            combo.PreviewKeyDown += (s, e) =>
+            {
+                if (!capturing) return;
+                var key = e.Key == System.Windows.Input.Key.System ? e.SystemKey : e.Key;
+                e.Handled = true;
+                if (key == System.Windows.Input.Key.Escape) { capturing = false; show(); return; }
+                var text = Keys.Describe(System.Windows.Input.Keyboard.Modifiers, key);
+                if (text == "") { if (!IsModifier(key)) report("Ajoute Ctrl, Alt ou Win à la touche."); return; }
+                capturing = false;
+                report(Keys.Set(one.Id, text));
+                show();
+            };
+            show();
+            var off = Push("Désactiver", () => { report(Keys.Set(one.Id, "")); show(); }, one.Label);
+            var back = Push("Par défaut", () => { report(Keys.Set(one.Id, one.Default)); show(); }, one.Label);
+            DockPanel.SetDock(back, Dock.Right);
+            DockPanel.SetDock(off, Dock.Right);
+            off.Margin = new Thickness(0, 0, 6, 0);
+            combo.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(combo, Dock.Right);
+            var name = Ui.Text(one.Label, 13, "Ink");
+            name.VerticalAlignment = VerticalAlignment.Center;
+            line.Children.Add(back);
+            line.Children.Add(off);
+            line.Children.Add(combo);
+            line.Children.Add(name);
+            body.Children.Add(line);
+            body.Children.Add(message);
+        }
+
+        static bool IsModifier(System.Windows.Input.Key key)
+        {
+            return key == System.Windows.Input.Key.LeftCtrl || key == System.Windows.Input.Key.RightCtrl || key == System.Windows.Input.Key.LeftAlt || key == System.Windows.Input.Key.RightAlt
+                || key == System.Windows.Input.Key.LeftShift || key == System.Windows.Input.Key.RightShift || key == System.Windows.Input.Key.LWin || key == System.Windows.Input.Key.RWin || key == System.Windows.Input.Key.System;
         }
 
         void Warnings(Panel body)

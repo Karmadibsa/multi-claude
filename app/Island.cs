@@ -1774,18 +1774,41 @@ namespace MultiClaude
             bool on = (covered || presenting) && Settings.HideFullscreen;
             if (on == fullscreen) return;
             fullscreen = on;
-            Motion.Run(this, OpacityProperty, on ? 0 : 1, Motion.Base);
-            IsHitTestVisible = !on;
-            Rest();
+            Shade();
             if (!on) shell.Ring();  // les alertes retenues
+        }
+
+        // Masqué par le raccourci clavier ou par un plein écran : transparent, sans clic, au repos.
+        bool away;
+        void Shade()
+        {
+            bool off = fullscreen || away;
+            Motion.Run(this, OpacityProperty, off ? 0 : 1, Motion.Base);
+            IsHitTestVisible = !off;
+            Rest();
+        }
+
+        // Raccourci « afficher ou masquer l'îlot ».
+        public void Toggle()
+        {
+            away = !away;
+            Shade();
+            if (!away) shell.Ring();
+        }
+
+        // Raccourci « agrandir ou réduire » : l'îlot réapparaît d'abord s'il était masqué.
+        public void Expand()
+        {
+            if (away) { away = false; Shade(); }
+            Spread();
         }
 
         // Personne ne regarde : plus de vague ni de lecture de l'écran.
         bool locked;
         void Rest()
         {
-            foreach (var chip in byKey.Values) chip.Rest(fullscreen || locked);
-            if (backdrop != null) backdrop.Paused = fullscreen || locked;
+            foreach (var chip in byKey.Values) chip.Rest(fullscreen || away || locked);
+            if (backdrop != null) backdrop.Paused = fullscreen || away || locked;
         }
 
         void Lock(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
