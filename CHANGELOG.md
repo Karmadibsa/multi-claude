@@ -4,6 +4,8 @@
 
 ## Multi-Claude, prochaine version
 
+- Nouveau « Redémarrer » sur un compte ouvert (clic droit, ou Réglages > Comptes) : il ferme ce seul compte, attend la fin de ses processus puis le rouvre avec le même profil, Antigravity compris. Une session qui travaille ou attend demande confirmation.
+- Après une mise à jour de Claude ou Codex, Multi-Claude propose de rouvrir les comptes qui étaient ouverts, sans rien forcer. Une fermeture volontaire ne déclenche rien. Réglable dans Réglages > Comptes.
 - Un compte dont la fenêtre est fermée mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail, pour libérer la mémoire. Réglable dans Réglages > Comptes.
 - Au survol d'un compte, sa carte s'agrandit et l'îlot descend sous elle seulement, en rebondissant : chaque quota avec sa jauge, sa remise à zéro et le rythme actuel. Elle remplace l'infobulle Windows et s'ouvre aussi au clavier.
 - Une alerte entoure la carte de son compte d'une bordure de sa couleur jusqu'à ce qu'on l'ouvre ; son texte s'affiche dans le détail, avec une croix pour l'effacer (et « Tout effacer » s'il y en a plusieurs). Le message qui l'annonce a aussi une croix par ligne.

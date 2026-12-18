@@ -271,6 +271,12 @@ namespace MultiClaude
                 var acts = new StackPanel { Orientation = Orientation.Horizontal };
                 DockPanel.SetDock(acts, Dock.Right);
                 acts.Children.Add(Push("Renommer", () => shell.Menus.Rename(shell.Find(key) ?? account), Ui.Str(account, "label")));
+                if (running)
+                {
+                    var again = Push("Redémarrer", () => shell.Do("restart", shell.Find(key) ?? account), Ui.Str(account, "label"));
+                    again.Margin = new Thickness(8, 0, 0, 0);
+                    acts.Children.Add(again);
+                }
                 var open = Push(login ? "Se connecter" : running ? "Afficher" : "Ouvrir", () => shell.Show(key), Ui.Str(account, "label"));
                 open.Margin = new Thickness(8, 0, 0, 0);
                 acts.Children.Add(open);
@@ -303,6 +309,10 @@ namespace MultiClaude
             body.Children.Add(Switch("Fermer pour de bon un compte resté en arrière-plan",
                 "Fenêtre fermée, il peut continuer à tourner caché près de l'horloge. Sans session au travail depuis 1 min 30, Multi-Claude le ferme pour libérer la mémoire.",
                 shell.CloseHidden, on => shell.Engine.Send("do", "close_hidden", "value", on)));
+
+            body.Children.Add(Switch("Proposer de rouvrir les comptes après une mise à jour",
+                "Quand Claude ou Codex se met à jour, Windows ferme leurs fenêtres. Multi-Claude propose alors de rouvrir celles qui étaient ouvertes, sans rien lancer sans ton accord.",
+                shell.OfferRelaunch, on => shell.Engine.Send("do", "offer_relaunch", "value", on)));
 
             Head(body, "Ajouter ou supprimer", null);
             var more = new WrapPanel();

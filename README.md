@@ -25,6 +25,8 @@
 - **Au survol :** la carte du compte s'agrandit et l'îlot descend sous elle seulement, avec le détail de chaque quota.
 - **Bordure d'alerte :** une alerte manquée (quota bas, session qui attend…) entoure la carte du compte de sa couleur jusqu'à ce que tu l'ouvres. Une croix l'efface ; elle disparaît aussi seule quand elle n'est plus vraie.
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
+- **Redémarrer :** « Redémarrer » (clic droit sur un compte ouvert, ou Réglages > Comptes) ferme ce seul compte, attend la fin de ses processus, puis le rouvre avec le même profil, Antigravity compris. Si une session travaille ou attend une réponse, Multi-Claude demande d'abord. Si le compte ne se ferme pas, rien n'est rouvert.
+- **Après une mise à jour :** quand Claude ou Codex se met à jour, Windows ferme leurs fenêtres. Multi-Claude le voit (dossier d'installation changé) et propose de rouvrir uniquement les comptes qui étaient ouverts, sans rien lancer sans ton accord. Une fermeture volontaire ou un plantage ne déclenche rien. Désactivable dans Réglages > Comptes. Limite : seuls les comptes ouverts pendant que Multi-Claude tourne sont retrouvés.
 - **Arrière-plan :** un compte dont tu as fermé la fenêtre mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail. Désactivable dans Réglages > Comptes.
 
 ## Installation
@@ -48,7 +50,7 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 | Clic sur un compte | Passe à sa fenêtre, l'îlot reste compact |
 | Double-clic sur l'îlot | Grand affichage : délais et comptes fermés, avec un bouton « Ouvrir ». Un autre double-clic le replie |
 | Clic droit sur l'îlot | Menu : actualiser, agrandir, ouvrir un compte fermé, réglages |
-| Clic droit sur un compte | En plus : fermer, renommer, se reconnecter, choisir quand il apparaît dans l'îlot |
+| Clic droit sur un compte | En plus : redémarrer, fermer, renommer, se reconnecter, choisir quand il apparaît dans l'îlot |
 | Bouton rond à droite, îlot agrandi | Le même menu |
 
 <p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
@@ -138,6 +140,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
 | `alerts.py` | Décide quand prévenir |
 | `history.py` | Historique des quotas et estimation du temps restant |
+| `relaunch.py` | Retrouve les comptes à rouvrir après une mise à jour de Claude ou Codex |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
 Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :
