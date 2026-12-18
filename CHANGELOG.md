@@ -2,6 +2,11 @@
 
 [Publier une version](CONTRIBUTING.md)
 
+## Multi-Claude, prochaine version
+
+- Nouvelle rubrique « Historique » : ce qui restait sur chaque quota, sur 24 heures ou 7 jours, avec export CSV. Gardé 30 jours sur ce PC.
+- L'infobulle d'un compte annonce à quelle heure il serait vide au rythme actuel, ou qu'il tiendra jusqu'à la remise à zéro.
+
 ## Multi-Claude v3.5.0 — Alertes, réglages et mises à jour
 
 - Le ZIP contient son propre Python : il n'y a plus rien à installer avant de lancer Multi-Claude.

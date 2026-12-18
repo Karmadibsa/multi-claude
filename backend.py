@@ -53,6 +53,7 @@ sys.path.insert(0, str(HERE))
 os.environ[HOME_VAR] = str(DATA_HOME)
 import activity  # noqa: E402
 import alerts  # noqa: E402
+import history  # noqa: E402
 import engine  # noqa: E402
 import main as manager  # noqa: E402
 import usage  # noqa: E402
@@ -133,6 +134,7 @@ class Backend:
         self.icons: dict[str, str] = {}  # application -> fichier où lire son icône
         self.work: dict[Key, dict[str, int]] = {}  # sessions busy / waiting / idle de chaque compte
         self.agy = activity.Antigravity(os.environ["LOCALAPPDATA"], engine.RUNTIME_DIR / "antigravity.json")
+        self.history = history.History(engine.RUNTIME_DIR / "quota-history.jsonl")
         self.alerts = alerts.Alerts(engine.RUNTIME_DIR / "alerts.json", engine._write_atomic)
         self.codex_main: str | None = None
         self.interrupted = False
@@ -333,7 +335,9 @@ class Backend:
             "loading": opened and not limits and not issue, "issue": issue, "signed_out": False,
             "stale": time.strftime("Relevé à %H:%M le %d/%m", time.localtime(self.agy.checked_at)) if old else "",
             "limits": [{"group": limit["group"], "label": limit["label"], "left": limit["left"], "main": True,
-                        "reset": span(limit["resets"] - time.time()) if limit["resets"] else ""} for limit in limits],
+                        "reset": span(limit["resets"] - time.time()) if limit["resets"] else "",
+                        "pace": self.history.pace(alerts.name_of(AGY), limit["group"], limit["label"], time.time())}
+                       for limit in limits],
             "busy": 0, "waiting": 0, "idle": 0,
         }
 
@@ -351,7 +355,9 @@ class Backend:
             "signed_out": bool(result is not None and result.login_issue),
             "stale": time.strftime("Relevé à %H:%M le %d/%m", time.localtime(result.checked_at)) if old else "",
             "limits": [{"label": window_label(name), "left": remaining(used), "reset": countdown(reset),
-                        "main": name[:-1].isdigit()} for name, used, reset in result.rows] if ok else [],
+                        "main": name[:-1].isdigit(),
+                        "pace": self.history.pace(alerts.name_of(key), "", window_label(name), time.time()) if name[:-1].isdigit() else None}
+                       for name, used, reset in result.rows] if ok else [],
             **self.working(key),
         }
 
@@ -359,7 +365,7 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"version": engine.MANAGER_VERSION, "update": self.update, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
@@ -381,10 +387,12 @@ class Backend:
                         limits.append({"group": "", "label": window_label(name), "left": remaining(used),
                                        "resets": 0 if seconds is None else now + seconds})
                 self.alerts.quotas(key, self.label(key), limits, result.checked_at, now)
+                self.history.record(alerts.name_of(key), limits, result.checked_at)
             if result.ok or result.login_issue:
                 self.alerts.login(key, self.label(key), bool(result.login_issue), now)
         if self.agy.limits:
             self.alerts.quotas(AGY, self.label(AGY), self.agy.limits, self.agy.checked_at, now)
+            self.history.record(alerts.name_of(AGY), self.agy.limits, self.agy.checked_at)
 
     # --- Boucle --- #
     def run(self) -> None:
@@ -462,6 +470,9 @@ class Backend:
             self.alerts.push("done", (app_key, name), "Voilà à quoi ressemble une alerte", time.time())
         elif kind == "alerts":
             self.alerts.change(order, time.time())
+        elif kind == "history" and order.get("set") == "clear":
+            self.history.clear()
+            self.say("Historique effacé", "ok")
         elif kind == "check_update":
             self.check_update()
         elif kind == "update":

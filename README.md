@@ -50,7 +50,7 @@ Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING
 
 <p align="center"><img src="docs/menus.png" alt="La page de réglages : le choix du style et des animations, puis la liste des comptes" width="820"></p>
 
-La page **Réglages** a cinq rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
+La page **Réglages** a six rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes*, *Historique* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
 
 ### Reconnecter un compte Claude
 
@@ -85,6 +85,12 @@ Avec un style verre, l'îlot n'apparaît pas dans les captures ni les partages d
 ### Animations
 
 Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* ou *Gélatine*) et leur vitesse. Si les effets d'animation sont coupés dans Windows, l'îlot les coupe aussi.
+
+### Historique et temps restant
+
+La rubrique **Historique** des réglages trace, pour chaque compte, ce qui restait sur chaque quota pendant les dernières 24 heures ou les 7 derniers jours. Une courbe s'arrête à chaque remise à zéro et à chaque période sans relevé (PC éteint, application fermée). Le survol, ou les flèches du clavier, donnent la valeur à chaque instant. L'historique s'exporte en CSV et s'efface d'un bouton. Il est gardé 30 jours dans `data/quota-history.jsonl`, sur ce PC seulement.
+
+Quand un compte consomme régulièrement, son infobulle et l'historique indiquent **à quelle heure il serait vide au rythme actuel**, ou qu'il tiendra jusqu'à la remise à zéro. Le rythme est mesuré sur les 2 dernières heures et les 45 dernières minutes : quand les deux diffèrent, une fourchette est donnée. Rien n'est affiché après une pause de 45 minutes, sans relevé récent, ou quand la baisse est trop faible pour être mesurée. C'est une estimation, pas une promesse : le service peut compter autrement.
 
 ### Mises à jour
 
@@ -128,6 +134,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `backend.py` | Relie l'interface aux applications |
 | `activity.py` | Activité des sessions et quotas d'Antigravity |
 | `alerts.py` | Décide quand prévenir |
+| `history.py` | Historique des quotas et estimation du temps restant |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
 Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :

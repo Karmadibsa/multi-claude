@@ -161,6 +161,27 @@ namespace MultiClaude
             return (family == "" ? "" : family + " ") + Pretty(Str(limit, "label"));
         }
 
+        // « à ce rythme, vide vers 16 h 40 », d'après l'historique ; vide quand l'estimation ne serait pas fiable.
+        public static string Pace(Dictionary<string, object> limit)
+        {
+            object value;
+            var pace = limit != null && limit.TryGetValue("pace", out value) ? Map(value) : null;
+            if (pace == null) return "";
+            if (Flag(pace, "lasts")) return "à ce rythme, tient jusqu'à la remise à zéro";
+            double at = Convert.ToDouble(pace["empty_at"]), early = Convert.ToDouble(pace["early"]), late = Convert.ToDouble(pace["late"]);
+            var text = "à ce rythme, vide vers " + When(at);
+            return late - early >= 20 * 60 ? text + " (entre " + When(early) + " et " + When(late) + ")" : text;
+        }
+
+        // Une heure arrondie aux 10 minutes : « 16 h 40 », « demain 9 h 10 », « lun. 9 h 10 ».
+        public static string When(double time)
+        {
+            var at = DateTimeOffset.FromUnixTimeSeconds((long)(Math.Round(time / 600) * 600)).LocalDateTime;
+            var days = (at.Date - DateTime.Today).Days;
+            var hour = at.ToString("H' h 'mm");
+            return days == 0 ? hour : days == 1 ? "demain " + hour : at.ToString("ddd ", System.Globalization.CultureInfo.GetCultureInfo("fr-FR")) + hour;
+        }
+
         public static string Pretty(string label)
         {
             if (label.Length > 1 && char.IsDigit(label[0]) && (label.EndsWith("h") || label.EndsWith("j")))
@@ -537,6 +558,7 @@ namespace MultiClaude
 
         public bool Fresh;  // première ouverture après une mise à jour
         public Dictionary<string, object> Update { get { return last != null && last.ContainsKey("update") ? Ui.Map(last["update"]) : null; } }
+        public string HistoryFile { get { return Ui.Str(last, "history"); } }
         public string Version { get { return Ui.Str(last, "version"); } }
         public bool Interrupted { get { return Ui.Flag(last, "interrupted"); } }
         public IEnumerable<Dictionary<string, object>> Accounts() { return Ui.List(last, "apps").SelectMany(app => Ui.List(app, "accounts")); }

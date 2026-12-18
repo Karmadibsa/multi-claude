@@ -854,6 +854,8 @@ namespace MultiClaude
                 var reset = Ui.Str(limit, "reset");
                 tip.Append("\n" + Ui.Title(limit) + " : " + Ui.Int(limit, "left") + " % restants"
                            + (reset == "" ? "" : ", remis à zéro dans " + reset));
+                var pace = Ui.Pace(limit);
+                if (pace != "") tip.Append(",\n    " + pace);
             }
             if (limits.Count == 0 && !Ui.Flag(account, "loading")) tip.Append("\n" + Ui.Str(account, "issue"));
             if (stale != "") tip.Append("\n" + stale);

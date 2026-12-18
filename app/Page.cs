@@ -17,7 +17,7 @@ namespace MultiClaude
     {
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
-        static readonly string[] tabs = { "Apparence|", "Îlot|", "Alertes|", "Comptes|", "Aide|" };
+        static readonly string[] tabs = { "Apparence|", "Îlot|", "Alertes|", "Comptes|", "Historique|", "Aide|" };
         readonly Shell shell;
         string tab, drawn = "";
         ScrollViewer view;
@@ -100,11 +100,14 @@ namespace MultiClaude
         }
 
         // L'état des comptes a changé : ne redessiner que si cela se voit, pour ne pas perdre le focus.
-        public void Refresh() { if (Seen() != drawn) { if (tab == "Aide") News(); else Repaint(); } }
+        public void Refresh() { if (Seen() != drawn) { if (tab == "Aide") News(); else if (tab == "Historique") { drawn = Seen(); Plot(); } else Repaint(); } }
+
+        static string Seen(string file) { try { var info = new System.IO.FileInfo(file); return info.Exists ? info.Length.ToString() : "0"; } catch (ArgumentException) { return ""; } }
 
         string Seen()
         {
             if (tab == "Alertes") return (shell.Alerts != null).ToString();
+            if (tab == "Historique") return Seen(shell.HistoryFile) + string.Join(",", shell.Accounts().Select(a => Ui.Str(a, "label")).ToArray());
             if (tab == "Aide") return shell.Version + Ui.Str(shell.Update, "version") + Ui.Str(shell.Update, "step");
             if (tab != "Comptes") return "";
             return string.Join("\n", shell.Accounts().Select(a => Shell.KeyOf(a) + Ui.Str(a, "label") + Ui.Flag(a, "running") + Ui.Flag(a, "signed_out") + Ui.Str(a, "icon")).ToArray());
@@ -148,6 +151,7 @@ namespace MultiClaude
             else if (tab == "Îlot") Place(body);
             else if (tab == "Alertes") Warnings(body);
             else if (tab == "Comptes") People(body);
+            else if (tab == "Historique") History(body);
             else Help(body);
             view.Content = body;
             return body;
@@ -305,6 +309,119 @@ namespace MultiClaude
                 more.Children.Add(button);
             }
             body.Children.Add(more);
+        }
+
+        // --- Historique : ce qui restait sur chaque quota, et l'estimation au rythme actuel.
+        int range;
+        StackPanel plots;
+
+        void History(Panel body)
+        {
+            Head(body, "Historique", "Ce qui restait sur chaque quota, relevé toutes les 5 minutes. Gardé 30 jours sur ce PC, rien n'est envoyé.");
+            body.Children.Add(Choice(new[] { "24 heures", "7 jours" }, range, rank => { range = rank; Plot(); }));
+            plots = new StackPanel();
+            body.Children.Add(plots);
+            Plot();
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 22, 0, 0) };
+            row.Children.Add(Push("Exporter en CSV…", Export));
+            var clear = Push("Effacer l'historique…", () => shell.Ask(new Box("Effacer tout l'historique des quotas ? Les estimations repartent de zéro.", "Effacer",
+                text => shell.Engine.Send("do", "history", "set", "clear"), null)));
+            clear.Margin = new Thickness(8, 0, 0, 0);
+            row.Children.Add(clear);
+            body.Children.Add(row);
+        }
+
+        // Les relevés : une ligne JSON chacun. Une ligne coupée par un arrêt brutal est ignorée.
+        List<Dictionary<string, object>> Samples()
+        {
+            var found = new List<Dictionary<string, object>>();
+            var json = new System.Web.Script.Serialization.JavaScriptSerializer();
+            try
+            {
+                using (var stream = new System.IO.FileStream(shell.HistoryFile, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+                using (var reader = new System.IO.StreamReader(stream))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
+                    {
+                        try { var one = json.DeserializeObject(line) as Dictionary<string, object>; if (one != null && one.ContainsKey("t")) found.Add(one); }
+                        catch (ArgumentException) { }
+                        catch (InvalidOperationException) { }
+                    }
+                }
+            }
+            catch (System.IO.IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (ArgumentException) { }  // chemin pas encore connu
+            return found;
+        }
+
+        void Plot()
+        {
+            if (plots == null) return;
+            plots.Children.Clear();
+            double now = DateTimeOffset.UtcNow.ToUnixTimeSeconds(), from = now - (range == 0 ? 86400 : 7 * 86400);
+            var samples = Samples().Where(s => Convert.ToDouble(s["t"]) >= from).ToList();
+            var colors = Look.Now.Light ? new[] { Color.FromRgb(0x25, 0x7d, 0xe0), Color.FromRgb(0xf4, 0x72, 0x30) }
+                                        : new[] { Color.FromRgb(0x33, 0x8c, 0xed), Color.FromRgb(0xe7, 0x66, 0x24) };
+            foreach (var account in shell.Accounts())
+            {
+                var key = Shell.KeyOf(account);
+                var mine = samples.Where(s => Ui.Str(s, "k") == key).ToList();
+                if (mine.Count == 0) continue;
+                var app = Ui.Str(account, "app");
+                var title = Ui.Text(Ui.Str(account, "label") + (app == "codex" ? " (Codex)" : app == "antigravity" ? "" : " (Claude)"), 14, "Ink", true);
+                title.Margin = new Thickness(0, plots.Children.Count == 0 ? 14 : 26, 0, 0);
+                plots.Children.Add(title);
+                foreach (var family in mine.GroupBy(s => Ui.Str(s, "g")))
+                {
+                    if (family.Key != "") { var name = Ui.Text(family.Key, 12.5, "Muted", true); name.Margin = new Thickness(0, 8, 0, 0); plots.Children.Add(name); }
+                    var traces = family.GroupBy(s => Ui.Str(s, "l")).OrderBy(g => g.Key == "5h" ? 0 : 1).Take(2).Select((g, rank) => new Trace
+                    {
+                        Name = Ui.Pretty(g.Key), Color = colors[rank],
+                        Points = g.Select(s => new Sample { Time = Convert.ToDouble(s["t"]), Left = Convert.ToDouble(s["left"]), Reset = s.ContainsKey("r") ? Convert.ToDouble(s["r"]) : 0 }).OrderBy(p => p.Time).ToList(),
+                    }).ToList();
+                    // Légende : chaque limite, sa couleur, et ce qu'elle annonce au rythme actuel.
+                    var legend = new WrapPanel { Margin = new Thickness(0, 6, 0, 2) };
+                    foreach (var trace in traces)
+                    {
+                        var limit = Ui.List(account, "limits").FirstOrDefault(l => Ui.Str(l, "group") == family.Key && Ui.Pretty(Ui.Str(l, "label")) == trace.Name);
+                        var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 18, 2) };
+                        item.Children.Add(new Border { Width = 14, Height = 4, CornerRadius = new CornerRadius(2), Background = new SolidColorBrush(trace.Color), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+                        item.Children.Add(Ui.Text(trace.Name, 12.5, "Ink", true));
+                        var pace = Ui.Pace(limit);
+                        if (pace != "") item.Children.Add(Ui.Text(", " + pace, 12.5, "Muted"));
+                        legend.Children.Add(item);
+                    }
+                    plots.Children.Add(legend);
+                    plots.Children.Add(new Trend(traces, from, now));
+                }
+            }
+            if (plots.Children.Count > 0) return;
+            var none = Ui.Text("Pas encore de relevé sur cette période. Les courbes se remplissent au fil des relevés.", 13, "Muted");
+            none.TextWrapping = TextWrapping.Wrap;
+            none.Margin = new Thickness(0, 14, 0, 0);
+            plots.Children.Add(none);
+        }
+
+        // Pour un tableur : séparateur point-virgule et UTF-8 avec BOM, comme l'attend Excel en français.
+        void Export()
+        {
+            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = "historique-quotas.csv", Filter = "Tableur CSV|*.csv", DefaultExt = ".csv" };
+            if (dialog.ShowDialog(this) != true) return;
+            var labels = shell.Accounts().ToDictionary(Shell.KeyOf, a => Ui.Str(a, "label"));
+            var lines = new List<string> { "Date;Compte;Quota;Limite;Restant (%);Remise à zéro" };
+            Func<object, string> date = t => { var v = Convert.ToDouble(t); return v <= 0 ? "" : DateTimeOffset.FromUnixTimeSeconds((long)v).LocalDateTime.ToString("yyyy-MM-dd HH:mm"); };
+            Func<string, string> cell = s => s.IndexOfAny(new[] { ';', '"', '\n' }) < 0 ? s : "\"" + s.Replace("\"", "\"\"") + "\"";
+            foreach (var s in Samples())
+            {
+                string key = Ui.Str(s, "k"), name;
+                lines.Add(string.Join(";", new[] { date(s["t"]), cell(labels.TryGetValue(key, out name) ? name : key), cell(Ui.Str(s, "g")), Ui.Pretty(Ui.Str(s, "l")),
+                    Ui.Str(s, "left"), s.ContainsKey("r") ? date(s["r"]) : "" }));
+            }
+            try { System.IO.File.WriteAllLines(dialog.FileName, lines, new System.Text.UTF8Encoding(true)); shell.Say("Historique exporté : " + (lines.Count - 1) + " relevés", "ok"); }
+            catch (System.IO.IOException error) { shell.Say("Export impossible : " + error.Message, "error"); }
+            catch (UnauthorizedAccessException) { shell.Say("Export impossible : ce dossier est protégé.", "error"); }
         }
 
         // --- Signaler : la page GitHub s'ouvre déjà remplie, c'est l'utilisateur qui l'envoie.
