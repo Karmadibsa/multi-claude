@@ -4,6 +4,8 @@
 
 ## Multi-Claude, prochaine version
 
+- Plusieurs écrans : Réglages > Îlot propose de poser l'îlot sur l'écran principal, celui du pointeur ou celui de la fenêtre active. Il reste centré et net quand la définition change d'un écran à l'autre, se replace quand un écran est branché, débranché ou change de résolution, et libère sa place réservée sur l'ancien écran.
+- Le plein écran n'est regardé que sur l'écran de l'îlot, et une fenêtre simplement agrandie ne le masque jamais. Une liste de programmes (au clavier, ou « Ajouter le programme que je mets devant ») masque aussi l'îlot tant qu'ils sont devant ; il revient dès qu'on change de fenêtre, sans prendre le focus.
 - Un compte dont la fenêtre est fermée mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail, pour libérer la mémoire. Réglable dans Réglages > Comptes.
 - Au survol d'un compte, sa carte s'agrandit et l'îlot descend sous elle seulement, en rebondissant : chaque quota avec sa jauge, sa remise à zéro et le rythme actuel. Elle remplace l'infobulle Windows et s'ouvre aussi au clavier.
 - Une alerte entoure la carte de son compte d'une bordure de sa couleur jusqu'à ce qu'on l'ouvre ; son texte s'affiche dans le détail, avec une croix pour l'effacer (et « Tout effacer » s'il y en a plusieurs). Le message qui l'annonce a aussi une croix par ligne.

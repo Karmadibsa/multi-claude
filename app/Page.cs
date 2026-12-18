@@ -211,10 +211,93 @@ namespace MultiClaude
                 Settings.Tones, on => { Settings.Tones = on; shell.Redraw(); }));
             body.Children.Add(Switch("Afficher le nombre de sessions", null, Settings.Sessions, on => { Settings.Sessions = on; shell.Redraw(); }));
 
+            Head(body, "Écran de l'îlot", "Il reste centré en haut de cet écran, quelle que soit sa définition. S'il est débranché, l'îlot passe sur l'écran principal.");
+            var screens = Screens.Modes;
+            body.Children.Add(Choice(new[] { "Écran principal", "Écran du pointeur", "Écran de la fenêtre active" }, Array.IndexOf(screens, Screens.Mode),
+                rank => { Settings.Screen = screens[rank]; shell.Bar.Reposition(); }));
+
             Head(body, "Place à l'écran", null);
             body.Children.Add(Switch("Réserver sa place en haut de l'écran", "Les fenêtres agrandies s'arrêtent sous l'îlot.", shell.Bar.Reserved, on => shell.Bar.Place(on)));
-            body.Children.Add(Switch("Masquer l'îlot en plein écran", null, Settings.HideFullscreen, on => { Settings.HideFullscreen = on; shell.Bar.WatchFullscreen(); }));
+            body.Children.Add(Switch("Masquer l'îlot en plein écran", "Jeu, vidéo ou diaporama qui couvre l'écran de l'îlot. Une fenêtre seulement agrandie ne le masque pas. Les alertes attendent le retour de l'îlot.",
+                Settings.HideFullscreen, on => { Settings.HideFullscreen = on; shell.Bar.WatchFullscreen(); }));
             body.Children.Add(Switch("Lancer au démarrage de Windows", null, Settings.AtStartup, on => Settings.AtStartup = on));
+
+            Head(body, "Programmes qui masquent l'îlot", "L'îlot s'efface tant qu'un de ces programmes est devant, sur son écran, même sans plein écran. Il revient dès que tu changes de fenêtre.");
+            ProgramList(body);
+        }
+
+        // La liste des programmes : un nom par ligne, un champ pour en ajouter, ou le programme qu'on va mettre devant.
+        void ProgramList(Panel body)
+        {
+            var list = new StackPanel();
+            Action fill = null;
+            fill = () =>
+            {
+                list.Children.Clear();
+                var names = Hiders.Parse(Settings.HideApps);
+                if (names.Count == 0) list.Children.Add(Ui.Text("Aucun programme.", 12.5, "Muted"));
+                foreach (var one in names)
+                {
+                    var name = one;
+                    var line = new DockPanel { Margin = new Thickness(0, 0, 0, 6), LastChildFill = true };
+                    var remove = Ui.Button("Retirer", "Soft", (s, e) => { Settings.HideApps = Hiders.Without(Settings.HideApps, name); shell.Bar.WatchFullscreen(); fill(); }, "Retirer " + name + " de la liste");
+                    DockPanel.SetDock(remove, Dock.Right);
+                    line.Children.Add(remove);
+                    var text = Ui.Text(name, 13, "Ink");
+                    text.VerticalAlignment = VerticalAlignment.Center;
+                    line.Children.Add(text);
+                    list.Children.Add(line);
+                }
+            };
+            fill();
+            body.Children.Add(list);
+
+            var add = new DockPanel { Margin = new Thickness(0, 10, 0, 0), LastChildFill = true };
+            var box = new TextBox { MaxLength = 60, Margin = new Thickness(0, 0, 8, 0) };
+            AutomationProperties.SetName(box, "Nom du programme à ajouter, sans .exe");
+            var ok = Ui.Button("Ajouter", "Soft", (s, e) => { }, "Ajouter ce programme à la liste");
+            Action commit = () =>
+            {
+                if (Hiders.Clean(box.Text) == "") return;
+                Settings.HideApps = Hiders.With(Settings.HideApps, box.Text);
+                box.Text = "";
+                shell.Bar.WatchFullscreen();
+                fill();
+            };
+            ok.Click += (s, e) => commit();
+            box.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Enter) { e.Handled = true; commit(); } };
+            DockPanel.SetDock(ok, Dock.Right);
+            add.Children.Add(ok);
+            add.Children.Add(box);
+            body.Children.Add(add);
+            body.Children.Add(Ui.Text("Le nom du programme, comme dans le Gestionnaire des tâches, sans .exe (par exemple vlc ou POWERPNT).", 12, "Muted"));
+
+            // Plus simple : mettre le programme devant, il est lu quatre secondes plus tard.
+            Button pick = null;
+            int left = 0;
+            DispatcherTimer wait = null;
+            pick = Push("Ajouter le programme que je mets devant", () =>
+            {
+                if (wait != null && wait.IsEnabled) return;
+                left = 4;
+                pick.Content = "Passe sur le programme… " + left;
+                wait = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (s, e) =>
+                {
+                    if (--left > 0) { pick.Content = "Passe sur le programme… " + left; return; }
+                    wait.Stop();
+                    pick.Content = "Ajouter le programme que je mets devant";
+                    int pid;
+                    Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out pid);
+                    var found = pid == System.Diagnostics.Process.GetCurrentProcess().Id ? "" : Hiders.NameOf(pid);
+                    if (found == "") return;  // les réglages eux-mêmes ne comptent pas
+                    Settings.HideApps = Hiders.With(Settings.HideApps, found);
+                    shell.Bar.WatchFullscreen();
+                    fill();
+                }, Dispatcher);
+                wait.Start();
+            });
+            Closed += (s, e) => { if (wait != null) wait.Stop(); };
+            body.Children.Add(Row(pick));
         }
 
         void Warnings(Panel body)

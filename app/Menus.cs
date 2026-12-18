@@ -205,15 +205,24 @@ namespace MultiClaude
 
         protected UIElement Body { set { card.Child = value; } }
 
+        // bar : l'encoche en pixels réels. La boîte se pose dessous, sur le même écran, à la définition de cet écran.
         public void Appear(Rect bar)
         {
-            Top = bar.Bottom + 8 - Shadow;
-            SizeChanged += (s, e) =>
+            Action pin = () =>
             {
-                double screen = SystemParameters.PrimaryScreenWidth;
-                Left = Math.Max(-Shadow + 6, Math.Min(screen - ActualWidth + Shadow - 6, bar.Left + bar.Width / 2 - ActualWidth / 2));
+                var window = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if (window == IntPtr.Zero) return;
+                int middle = (int)Math.Round(bar.Left + bar.Width / 2);
+                var display = Screens.At(middle, (int)bar.Top);
+                double scale = display.Scale, gap = Shadow * scale, edge = 6 * scale;
+                int wide = (int)Math.Round(ActualWidth * scale), tall = (int)Math.Round(ActualHeight * scale);
+                int left = Screens.Fit(middle, wide, display.Bounds.Left - (int)Math.Round(gap - edge), display.Bounds.Right + (int)Math.Round(gap - edge));
+                Native.SetWindowPos(window, IntPtr.Zero, left, (int)Math.Round(bar.Bottom + 8 * scale - gap), wide, tall, Native.NoActivate | Native.NoZOrder);
             };
+            SizeChanged += (s, e) => pin();
+            DpiChanged += (s, e) => pin();
             Show();
+            pin();
             Motion.Run(card, OpacityProperty, 1, Motion.Base);
             Motion.Run(slide, TranslateTransform.YProperty, 0, Motion.Long, Motion.Bounce);
         }
