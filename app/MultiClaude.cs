@@ -250,27 +250,73 @@ namespace MultiClaude
             process = Process.Start(info);
             var dispatcher = Dispatcher.CurrentDispatcher;
             var running = process;
+            var started = DateTime.UtcNow;
+            long seen = started.Ticks;  // dernière ligne reçue ; le moteur en envoie au moins une toutes les 5 s
+            bool anything = false, hung = false;
+            var watchdog = new System.Threading.Timer(state =>
+            {
+                var silence = TimeSpan.FromTicks(DateTime.UtcNow.Ticks - Interlocked.Read(ref seen));
+                // Le premier relevé peut prendre du temps : plus de patience tant que rien n'est arrivé.
+                if (stopping || silence < TimeSpan.FromSeconds(anything ? 30 : 60)) return;
+                hung = true;
+                KillTree(running);
+            }, null, 5000, 5000);
             new Thread(() =>
             {
                 string line;
                 while ((line = running.StandardOutput.ReadLine()) != null)
                 {
+                    Interlocked.Exchange(ref seen, DateTime.UtcNow.Ticks);
+                    anything = true;
                     Dictionary<string, object> state;
                     try { state = json.DeserializeObject(line) as Dictionary<string, object>; }
                     catch (ArgumentException) { continue; }
-                    if (state != null) dispatcher.BeginInvoke(receive, state);
+                    if (state != null && !state.ContainsKey("beat")) dispatcher.BeginInvoke(receive, state);
                 }
+                watchdog.Dispose();
                 if (stopping) return;
-                // Le moteur s'est arrêté : le relancer, sans boucler si Python manque.
-                dispatcher.BeginInvoke(new Action(() =>
-                {
-                    var notice = new Dictionary<string, object>();
-                    notice["engine_down"] = true;
-                    receive(notice);
-                }));
-                Thread.Sleep(4000);
+                // Le moteur s'est arrêté ou a été tué faute de réponse : le relancer, de plus en plus lentement.
+                failures = DateTime.UtcNow - started > TimeSpan.FromMinutes(2) ? 1 : failures + 1;
+                var wait = Math.Min(60, 4 * (1 << Math.Min(failures - 1, 4)));
+                var notice = new Dictionary<string, object>();
+                if (failures > MaxRestarts) { gaveUp = true; notice["engine_failed"] = true; }
+                else { notice[hung ? "engine_hung" : "engine_down"] = wait; }
+                dispatcher.BeginInvoke(new Action(() => receive(notice)));
+                if (gaveUp) return;
+                Thread.Sleep(wait * 1000);
                 if (!stopping) dispatcher.BeginInvoke(new Action(Start));
             }) { IsBackground = true }.Start();
+        }
+
+        const int MaxRestarts = 5;
+        int failures;
+        bool gaveUp;
+
+        public bool Failed { get { return gaveUp; } }
+
+        // Après l'abandon : repartir de zéro à la demande de l'utilisateur.
+        public void Restart()
+        {
+            if (!gaveUp) return;
+            gaveUp = false;
+            failures = 0;
+            Start();
+        }
+
+        // Tue aussi les programmes que le moteur a lancés, pour ne laisser aucun processus orphelin.
+        static void KillTree(Process target)
+        {
+            try
+            {
+                var kill = Process.Start(new ProcessStartInfo("taskkill", "/PID " + target.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true });
+                if (kill != null && kill.WaitForExit(5000)) return;
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            try { target.Kill(); }
+            catch (Exception error)
+            {
+                if (!(error is InvalidOperationException || error is System.ComponentModel.Win32Exception)) throw;
+            }
         }
 
         static string FindPython()
@@ -331,7 +377,7 @@ namespace MultiClaude
         public void Stop()
         {
             stopping = true;
-            try { process.StandardInput.Close(); if (!process.WaitForExit(1500)) process.Kill(); }
+            try { process.StandardInput.Close(); if (!process.WaitForExit(1500)) KillTree(process); }
             catch (Exception error)
             {
                 if (!(error is IOException || error is InvalidOperationException || error is System.ComponentModel.Win32Exception)) throw;
@@ -562,13 +608,21 @@ namespace MultiClaude
         public string HistoryFile { get { return Ui.Str(last, "history"); } }
         public bool CloseHidden { get { return last == null || Ui.Flag(last, "close_hidden"); } }
         public string Version { get { return Ui.Str(last, "version"); } }
+        public bool EngineFailed { get { return Engine != null && Engine.Failed; } }
         public bool Interrupted { get { return Ui.Flag(last, "interrupted"); } }
         public IEnumerable<Dictionary<string, object>> Accounts() { return Ui.List(last, "apps").SelectMany(app => Ui.List(app, "accounts")); }
         public Dictionary<string, object> Find(string key) { return Accounts().FirstOrDefault(a => KeyOf(a) == key); }
 
         void Receive(Dictionary<string, object> state)
         {
-            if (state.ContainsKey("engine_down")) { rung = 0; Say("Le moteur des quotas s'est arrêté. Redémarrage…", "error"); return; }
+            if (state.ContainsKey("engine_down") || state.ContainsKey("engine_hung"))
+            {
+                rung = 0;
+                var hung = state.ContainsKey("engine_hung");
+                Say((hung ? "Le moteur des quotas ne répondait plus." : "Le moteur des quotas s'est arrêté.") + " Redémarrage dans " + Ui.Int(state, hung ? "engine_hung" : "engine_down") + " s…", "error");
+                return;
+            }
+            if (state.ContainsKey("engine_failed")) { Say("Le moteur des quotas ne redémarre pas après 5 essais. Menu de l'îlot > Relancer le moteur, ou quitte et relance Multi-Claude.", "error"); return; }
             bool interrupted = Interrupted;
             last = state;
             Bar.Apply(state);

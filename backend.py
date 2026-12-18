@@ -22,6 +22,8 @@ from pathlib import Path
 from queue import Empty, SimpleQueue
 
 HERE = Path(__file__).resolve().parent
+BEAT_EVERY = 5.0  # secondes ; l'application relance le moteur après 30 s de silence
+HEARTBEAT = '{"beat":true}'
 HOME_VAR = "AI_MULTI_INSTANCE_HOME"
 
 
@@ -152,6 +154,7 @@ class Backend:
         self.question: dict | None = None
         self.answer = None
         self.sent = ""
+        self.last_beat = 0.0
 
     def say(self, text: str, level: str = "info") -> None:
         self.messages.put(("status", text, level))
@@ -496,6 +499,15 @@ class Backend:
             if state != self.sent:
                 self.sent = state
                 self.emit(state)
+                self.last_beat = now
+            else:
+                self.beat(now)
+
+    def beat(self, now: float) -> None:
+        """Une ligne de vie si rien n'a été dit depuis BEAT_EVERY s : l'application en déduit que la boucle tourne."""
+        if now - self.last_beat >= BEAT_EVERY:
+            self.last_beat = now
+            self.emit(HEARTBEAT)
 
     def reset_passed(self, now: float) -> bool:
         """Une limite vient de se remettre à zéro : relire sans attendre les 5 minutes."""

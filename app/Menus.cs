@@ -142,6 +142,7 @@ namespace MultiClaude
                 items.Add(Item(verb + Ui.Str(account, "label") + suffix, () => shell.Show(key)));
             }
             if (items.Count > 0 && !(items[items.Count - 1] is Separator)) items.Add(Line());
+            if (shell.EngineFailed) items.Add(Item("Relancer le moteur", () => shell.Engine.Restart()));
             if (shell.Interrupted) items.Add(Item("Restaurer la connexion interrompue…", () => shell.Engine.Send("do", "menu")));
             if (shell.Alerts != null)
                 items.Add(Toggle("Silence pendant 1 heure", Ui.Flag(shell.Alerts, "quiet"), on => shell.Engine.Send("do", "alerts", "set", "quiet", "value", on)));

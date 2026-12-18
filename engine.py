@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
 
+import preflight
+
 
 @dataclass(frozen=True)
 class App:
@@ -874,11 +876,8 @@ def profile_env(name: str) -> dict[str, str]:
 
 
 def launch_profile(name: str, exe: Path | None = None) -> None:
-    exe = exe or find_app_exe()
-    if exe is None:
-        raise RuntimeError(f"{_current.display} not found. Is the desktop app installed?")
     data_dir = _profile_path(name)
-    data_dir.mkdir(parents=True, exist_ok=True)
+    exe = preflight.check_launch(_current.display, name, exe or find_app_exe(), data_dir)
     if _current is CLAUDE:
         if any((folder / _ADOPT_DIR).exists() for folder in (data_dir, _relocated_userdata(data_dir))):
             with claude_snapshot_lock():  # refuses while a sign-in is writing this profile

@@ -105,6 +105,10 @@ Une copie clonée avec Git est prévenue aussi, mais se met à jour avec `git pu
 
 Clic droit sur l'îlot, **Signaler un problème** : décris ce qui s'est passé, et la page GitHub s'ouvre déjà remplie. Rien n'est envoyé avant que tu valides sur GitHub. Les infos techniques jointes (version, Windows, style, nombre de comptes, dernière erreur) sont affichées avant, sans nom de compte, et tu peux les retirer. Le message est public et demande un compte GitHub.
 
+### Fiabilité
+
+Le moteur Python envoie un signe de vie toutes les 5 secondes. Sans nouvelle pendant 30 secondes, l'îlot le tue (avec ses sous-processus) et le relance, après 4 s, puis 8 s, 16 s… jusqu'à 60 s. Après 5 échecs de suite il s'arrête et propose **Relancer le moteur** dans le menu. Avant d'ouvrir un compte, l'îlot vérifie que l'application est installée, que le dossier du compte accepte l'écriture et qu'il reste 500 Mo libres. Limite : une action en cours (ouverture d'un compte) n'est jamais rejouée après un redémarrage.
+
 ### Gestionnaire complet
 
 Le menu en console d'AI Multi-Instance reste disponible avec `python\python.exe main.py`, lancé depuis le dossier de Multi-Claude, par exemple pour supprimer un compte ou utiliser le relais automatique de Codex. Son mode d'emploi est dans le [README d'origine](https://github.com/Zoltak-Dev/ai-multi-instance#readme).
