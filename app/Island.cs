@@ -1177,11 +1177,6 @@ namespace MultiClaude
     {
         const int Style = -16, Caption = 0x00C00000, Cloaked = 14;
 
-        [StructLayout(LayoutKind.Sequential)]
-        struct MONITORINFO { public int cbSize; public Native.RECT rcMonitor, rcWork; public int dwFlags; }
-
-        [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hWnd, int flags);
-        [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
         [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
         [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr hWnd);
@@ -1193,43 +1188,37 @@ namespace MultiClaude
         static readonly string[] shell = { "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "XamlExplorerHostIslandWindow",
                                            "MultitaskingViewFrame", "ForegroundStaging", "Windows.UI.Core.CoreWindow" };
 
-        static bool Shell(IntPtr window)
+        public static bool IsShell(IntPtr window)
         {
             var name = new StringBuilder(128);
             GetClassName(window, name, name.Capacity);
             return Array.IndexOf(shell, name.ToString()) >= 0;
         }
 
-        static bool Primary(IntPtr window, out Native.RECT screen)
-        {
-            var info = new MONITORINFO { cbSize = Marshal.SizeOf(typeof(MONITORINFO)) };
-            bool read = GetMonitorInfo(MonitorFromWindow(window, 2), ref info);
-            screen = info.rcMonitor;
-            return read && (info.dwFlags & 1) != 0;
-        }
-
+        // Cette fenêtre couvre tout son écran, sans cadre : un vrai plein écran, pas une fenêtre agrandie.
         public static bool Covers(IntPtr window)
         {
             int hidden;
-            Native.RECT rect, screen;
-            if (window == IntPtr.Zero || !IsWindowVisible(window) || IsIconic(window) || Shell(window)) return false;
+            Native.RECT rect;
+            if (window == IntPtr.Zero || !IsWindowVisible(window) || IsIconic(window) || IsShell(window)) return false;
             if (DwmGetWindowAttribute(window, Cloaked, out hidden, 4) == 0 && hidden != 0) return false;  // autre bureau virtuel
-            if (!Primary(window, out screen) || !Native.GetWindowRect(window, out rect)) return false;
+            var screen = Screens.Of(Screens.MonitorOf(window)).Bounds;
+            if (screen.Right <= screen.Left || !Native.GetWindowRect(window, out rect)) return false;
             if (rect.Left > screen.Left || rect.Top > screen.Top || rect.Right < screen.Right || rect.Bottom < screen.Bottom) return false;
             // Barre des tâches masquée : une fenêtre agrandie couvre aussi l'écran.
             return !(IsZoomed(window) && (GetWindowLong(window, Style) & Caption) == Caption);
         }
 
         // held : la fenêtre plein écran déjà repérée. Elle le reste tant qu'on travaille sur un autre écran
-        // ou qu'une surface de Windows passe devant.
-        public static bool Watch(ref IntPtr held, int self)
+        // ou qu'une surface de Windows passe devant. island : l'écran de l'îlot, le seul qui compte.
+        public static bool Watch(ref IntPtr held, int self, IntPtr island)
         {
             var window = Native.GetForegroundWindow();
             int pid;
             Native.GetWindowThreadProcessId(window, out pid);
-            if (pid != self && Covers(window)) { held = window; return true; }
-            Native.RECT screen;
-            if (pid != self && Covers(held) && (window == IntPtr.Zero || Shell(window) || !Primary(window, out screen))) return true;
+            if (pid != self && Screens.MonitorOf(window) == island && Covers(window)) { held = window; return true; }
+            if (pid != self && Screens.MonitorOf(held) == island && Covers(held)
+                && (window == IntPtr.Zero || IsShell(window) || Screens.MonitorOf(window) != island)) return true;
             held = IntPtr.Zero;
             return false;
         }
@@ -1253,7 +1242,10 @@ namespace MultiClaude
         static readonly int Self = Process.GetCurrentProcess().Id;
         Backdrop backdrop;
         IntPtr hwnd, covering;
-        int callback, foreground, asked, edge;
+        Display here;  // l'écran qui porte l'îlot
+        readonly double span;  // largeur voulue de la fenêtre : Width suit un écran étroit, pas elle
+        int callback, foreground, asked, edge, steady, listedPid;
+        string listedName = "";
         bool registered, fullscreen, ready, unfolded, held;
         double widest;
         string active;
@@ -1268,6 +1260,7 @@ namespace MultiClaude
             Pinned = pinned;
             pane = new Pane(notch) { Height = Room, VerticalAlignment = VerticalAlignment.Top };
             Title = "Multi-Claude";
+            here = Screens.Choose(Screens.Mode, IntPtr.Zero, Self);
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;
             AllowsTransparency = true;
@@ -1276,7 +1269,7 @@ namespace MultiClaude
             ShowInTaskbar = true;
             ShowActivated = false;
             UseLayoutRounding = true;
-            Width = Math.Min(1200, SystemParameters.PrimaryScreenWidth);
+            Width = span = Math.Min(1200, SystemParameters.PrimaryScreenWidth);
             Height = Room;
             TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
@@ -1367,16 +1360,20 @@ namespace MultiClaude
             Activated += (s, e) => { if (ready && Native.PointerOnTaskbar()) Summon(); };
             ContextMenu = new ContextMenu();
             ContextMenuOpening += (s, e) => { e.Handled = true; shell.Menus.General(strip); };
-            var slow = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => { if (!fullscreen && !dragging) Settle(Reserved ? edge : Native.WorkArea().Top); }, Dispatcher);
-            var quick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (s, e) => { WatchFullscreen(); WatchForeground(); }, Dispatcher);
+            var slow = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => { if (!fullscreen && !dragging) Settle(Reserved ? edge : here.Work.Top); }, Dispatcher);
+            var quick = new DispatcherTimer(TimeSpan.FromMilliseconds(250), DispatcherPriority.Background, (s, e) => { WatchScreen(); WatchFullscreen(); WatchForeground(); }, Dispatcher);
             Microsoft.Win32.SystemEvents.SessionSwitch += Lock;
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged += Plugged;
+            Microsoft.Win32.SystemEvents.PowerModeChanged += Woke;
             Closed += (s, e) =>
             {
                 hovering.Stop();
                 leaving.Stop();
                 Follow(false);
                 foreach (var chip in byKey.Values) chip.Rest(true);  // ses vagues s'arrêtent avec lui
-                Microsoft.Win32.SystemEvents.SessionSwitch -= Lock;  // événement global : il garderait l'îlot en mémoire
+                Microsoft.Win32.SystemEvents.SessionSwitch -= Lock;  // événements globaux : ils garderaient l'îlot en mémoire
+                Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= Plugged;
+                Microsoft.Win32.SystemEvents.PowerModeChanged -= Woke;
                 slow.Stop();
                 quick.Stop();
                 folding.Stop();
@@ -1388,6 +1385,21 @@ namespace MultiClaude
         }
 
         double Scale { get { var source = PresentationSource.FromVisual(this); return source == null ? 1 : source.CompositionTarget.TransformToDevice.M11; } }
+
+        // Un écran avec une autre définition : la fenêtre se redessine à la bonne taille, puis se replace.
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            Dispatcher.BeginInvoke(new Action(() => { if (hwnd != IntPtr.Zero) Retarget(true); }));
+        }
+
+        // Écran branché ou débranché, résolution ou échelle changée, réveil de la veille : tout se relit.
+        void Plugged(object sender, EventArgs e) { Dispatcher.BeginInvoke(new Action(() => { if (hwnd != IntPtr.Zero) Retarget(true); })); }
+
+        void Woke(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == Microsoft.Win32.PowerModes.Resume) Plugged(sender, e);
+        }
 
         // Au survol, au clavier ou tant qu'un menu est ouvert : la goutte sort (et les noms, en icônes seules).
         void Unfold()
@@ -1562,14 +1574,6 @@ namespace MultiClaude
             shell.Redraw();
         }
 
-        // L'icône de la zone de notification : masque l'îlot (et rend sa place réservée) ou le remet.
-        public void Toggle()
-        {
-            if (IsVisible) { Release(); Hide(); return; }
-            Show();
-            Place(Reserved);
-        }
-
         // Le menu général, sans passer par la souris.
         public void Summon()
         {
@@ -1669,7 +1673,7 @@ namespace MultiClaude
         {
             Reserved = reserve;
             Settings.Reserve = reserve;
-            if (!reserve) { Release(); Settle(Native.WorkArea().Top); return; }
+            if (!reserve) { Release(); Settle(here.Work.Top); return; }
             var data = Bar();
             if (!registered)
             {
@@ -1677,24 +1681,56 @@ namespace MultiClaude
                 Native.SHAppBarMessage(Native.ABM_NEW, ref data);
                 registered = true;
             }
-            int tall = (int)Math.Round((Notch.Low + 4) * Scale);
+            int tall = (int)Math.Round((Notch.Low + 4) * here.Scale);
             data.uEdge = Native.ABE_TOP;
-            data.rc.Right = Native.GetSystemMetrics(0);
-            data.rc.Bottom = tall;
+            data.rc.Left = here.Bounds.Left;
+            data.rc.Right = here.Bounds.Right;
+            data.rc.Top = here.Bounds.Top;
+            data.rc.Bottom = data.rc.Top + tall;
             Native.SHAppBarMessage(Native.ABM_QUERYPOS, ref data);
             data.rc.Bottom = data.rc.Top + tall;
             Native.SHAppBarMessage(Native.ABM_SETPOS, ref data);
             Settle(data.rc.Top);
         }
 
+        // Centré sur son écran, à la définition de cet écran, sans jamais en déborder.
         void Settle(int top)
         {
             edge = top;
-            double scale = Scale;
-            int width = (int)Math.Round(Width * scale), screen = Native.GetSystemMetrics(0);
-            int half = (int)Math.Round((widest / 2 + 34) * scale);
-            int center = screen / 2;  // toujours au milieu, comme une encoche
-            Native.SetWindowPos(hwnd, Native.Topmost, center - width / 2, top, width, (int)Math.Round(Room * scale), Native.NoActivate);
+            double scale = here.Scale;
+            int width = Math.Min((int)Math.Round(span * scale), here.Width);
+            int left = Screens.Fit(here.Middle, width, here.Bounds.Left, here.Bounds.Right);  // toujours au milieu, comme une encoche
+            Native.SetWindowPos(hwnd, Native.Topmost, left, top, width, (int)Math.Round(Room * scale), Native.NoActivate);
+        }
+
+        static bool Same(Native.RECT a, Native.RECT b) { return a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom; }
+
+        // L'écran voulu a changé (réglage, pointeur, fenêtre active), ou le sien a changé de taille ou d'échelle : s'y replacer.
+        // Sa place réservée est rendue à l'ancien écran avant d'être prise sur le nouveau.
+        void Retarget(bool force)
+        {
+            var want = Screens.Choose(Screens.Mode, here.Handle, Self);
+            bool moved = want.Handle != here.Handle;
+            if (!moved && !force && want.Dpi == here.Dpi && Same(want.Bounds, here.Bounds) && Same(want.Work, here.Work)) { steady = 0; return; }
+            if (moved && !force && !Gone())
+            {
+                // Pas sous un menu ni un détail ouvert, et seulement si le choix tient deux relevés de suite.
+                if (held || detailed != null || dragging || ++steady < 2) return;
+            }
+            steady = 0;
+            here = want;
+            if (Reserved) Release();
+            Place(Reserved);
+        }
+
+        bool Gone() { return Screens.Of(here.Handle).Handle == IntPtr.Zero; }
+
+        // Le choix de l'écran vient de changer dans les réglages.
+        public void Reposition() { Retarget(true); }
+
+        void WatchScreen()
+        {
+            if (hwnd != IntPtr.Zero) Retarget(false);
         }
 
         // --- Déplacement le long du bord
@@ -1720,7 +1756,7 @@ namespace MultiClaude
             dragging = true;
             Open(null);
             if (Mouse.Captured == null) Mouse.Capture(this);  // garder le geste si le pointeur sort de l'îlot
-            Settings.Center = Math.Max(0.02, Math.Min(0.98, origin + moved / Native.GetSystemMetrics(0)));
+            Settings.Center = Math.Max(0.02, Math.Min(0.98, origin + moved / here.Width));
             Settle(edge);
 #pragma warning restore 0162
         }
@@ -1770,8 +1806,8 @@ namespace MultiClaude
         {
             int state;
             bool presenting = Native.SHQueryUserNotificationState(out state) == 0 && state == 4;  // mode présentation de Windows
-            bool covered = FullScreen.Watch(ref covering, Self);
-            bool on = (covered || presenting) && Settings.HideFullscreen;
+            bool covered = FullScreen.Watch(ref covering, Self, here.Handle);
+            bool on = ((covered || presenting) && Settings.HideFullscreen) || Listed();
             if (on == fullscreen) return;
             fullscreen = on;
             Shade();
@@ -1788,10 +1824,12 @@ namespace MultiClaude
             Rest();
         }
 
-        // Raccourci « afficher ou masquer l'îlot ».
+        // Raccourci clavier ou icône de la zone de notification : masque l'îlot (et rend sa place réservée) ou le remet.
+        public bool Hidden { get { return away; } }
         public void Toggle()
         {
             away = !away;
+            if (away) Release(); else Place(Reserved);
             Shade();
             if (!away) shell.Ring();
         }
@@ -1801,6 +1839,20 @@ namespace MultiClaude
         {
             if (away) { away = false; Shade(); }
             Spread();
+        }
+
+        // Un programme de la liste est devant, sur l'écran de l'îlot.
+        bool Listed()
+        {
+            var apps = Settings.HideApps;
+            if (apps == "") return false;
+            var window = Native.GetForegroundWindow();
+            int pid;
+            Native.GetWindowThreadProcessId(window, out pid);
+            if (pid == Self || pid == 0) { listedPid = 0; return false; }
+            if (Screens.MonitorOf(window) != here.Handle) return false;
+            if (pid != listedPid) { listedPid = pid; listedName = Hiders.NameOf(pid); }
+            return Hiders.Has(apps, listedName);
         }
 
         // Personne ne regarde : plus de vague ni de lecture de l'écran.
@@ -1858,13 +1910,13 @@ namespace MultiClaude
             }
         }
 
-        // Position de l'encoche, pour que les boîtes s'ouvrent juste dessous.
+        // Position de l'encoche en pixels réels, pour que les boîtes s'ouvrent juste dessous, sur le même écran.
         public Rect Bounds()
         {
             Native.RECT rect;
             Native.GetWindowRect(hwnd, out rect);
-            double scale = Scale, middle = (rect.Left + rect.Right) / 2.0 / scale;
-            return new Rect(middle - notch.Span / 2, rect.Top / scale, notch.Span, Notch.High);
+            double scale = here.Scale, middle = (rect.Left + rect.Right) / 2.0;
+            return new Rect(middle - notch.Span * scale / 2, rect.Top, notch.Span * scale, Notch.High * scale);
         }
 
         // Un compte fermé, absent de la barre compacte, qu'un clic peut ouvrir depuis l'îlot agrandi.

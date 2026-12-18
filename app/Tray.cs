@@ -63,7 +63,7 @@ namespace MultiClaude
                 menu.Items.Add(verb + Ui.Str(account, "label").Replace("&", "&&") + suffix, null, (s, e) => shell.Show(key));
             }
             if (menu.Items.Count > 0) menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(shell.Bar.IsVisible ? "Masquer l'îlot" : "Montrer l'îlot", null, (s, e) => shell.Bar.Toggle());
+            menu.Items.Add(!shell.Bar.Hidden ? "Masquer l'îlot" : "Montrer l'îlot", null, (s, e) => shell.Bar.Toggle());
             menu.Items.Add("Actualiser", null, (s, e) => shell.Engine.Send("do", "refresh"));
             menu.Items.Add("Réglages…", null, (s, e) => shell.Configure("Apparence"));
             menu.Items.Add(new ToolStripSeparator());

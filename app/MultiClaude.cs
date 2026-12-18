@@ -406,11 +406,10 @@ namespace MultiClaude
         [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr hWnd, out int pid);
         [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
-        [DllImport("user32.dll")] public static extern bool SystemParametersInfo(int action, int param, ref RECT rect, int winIni);
         [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr hWnd, int attribute, ref int value, int size);
 
         public static readonly IntPtr Topmost = new IntPtr(-1), NotTopmost = new IntPtr(-2);
-        public const int NoActivate = 0x10, NoMove = 0x2, NoSize = 0x1;
+        public const int NoActivate = 0x10, NoMove = 0x2, NoSize = 0x1, NoZOrder = 0x4;
 
         delegate bool Each(IntPtr hWnd, IntPtr data);
         [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
@@ -448,13 +447,6 @@ namespace MultiClaude
             var name = new StringBuilder(64);
             GetClassName(GetAncestor(WindowFromPoint(point), 2), name, name.Capacity);
             return name.ToString() == "Shell_TrayWnd" || name.ToString() == "Shell_SecondaryTrayWnd";
-        }
-
-        public static RECT WorkArea()
-        {
-            var rect = new RECT();
-            SystemParametersInfo(0x30, 0, ref rect, 0);
-            return rect;
         }
     }
 
@@ -507,6 +499,20 @@ namespace MultiClaude
         public static bool Tones { get { return Read("Tones", 1) != 0; } set { Write("Tones", value ? 1 : 0); } }  // couleur d'état des comptes
         public static bool Sessions { get { return Read("Sessions", 1) != 0; } set { Write("Sessions", value ? 1 : 0); } }
         public static bool HideFullscreen { get { return Read("HideFullscreen", 1) != 0; } set { Write("HideFullscreen", value ? 1 : 0); } }
+
+        // L'écran qui porte l'îlot : « main » (principal), « mouse » (celui du pointeur) ou « window » (celui de la fenêtre active).
+        public static string Screen
+        {
+            get { using (var key = Registry.CurrentUser.OpenSubKey(Key)) return key == null ? "main" : key.GetValue("Screen") as string ?? "main"; }
+            set { using (var key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue("Screen", value); }
+        }
+
+        // Les programmes qui masquent l'îlot dès qu'ils sont devant (noms séparés par « ; », sans .exe).
+        public static string HideApps
+        {
+            get { using (var key = Registry.CurrentUser.OpenSubKey(Key)) return key == null ? "" : key.GetValue("HideApps") as string ?? ""; }
+            set { using (var key = Registry.CurrentUser.CreateSubKey(Key)) key.SetValue("HideApps", value); }
+        }
 
         // Milieu de l'îlot, en part de la largeur d'écran.
         static double center = -1;

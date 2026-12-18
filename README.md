@@ -59,6 +59,7 @@ Une icône dans la zone de notification (près de l'horloge) montre ou masque l'
 
 La page **Réglages** a six rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes*, *Historique* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
 La page **Réglages** a six rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes*, *Historique* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de lui réserver une place en haut de l'écran, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite. Dans *Îlot*, des raccourcis clavier globaux (par défaut Ctrl+Alt+I afficher/masquer, Ctrl+Alt+X agrandir/réduire, Ctrl+Alt+R actualiser, Ctrl+Alt+P réglages) se changent ou se désactivent un par un ; une combinaison déjà prise par une autre application est signalée et refusée. Sur un clavier AZERTY, Ctrl+Alt équivaut à AltGr : évite les combinaisons qui tapent un caractère (Ctrl+Alt+E donne €).
+La page **Réglages** a six rubriques : *Apparence*, *Îlot*, *Alertes*, *Comptes*, *Historique* et *Aide*. Elle permet aussi d'agrandir l'îlot au clic, au survol ou toujours, de choisir son écran, de lui réserver une place en haut de l'écran, de le masquer en plein écran ou devant certains programmes, de le lancer au démarrage de Windows, et d'ajouter un compte. Chaque réglage s'applique tout de suite.
 
 ### Reconnecter un compte Claude
 
@@ -138,7 +139,8 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 ## Limites
 
 - Les quotas viennent d'accès non documentés : une mise à jour d'une application peut casser leur lecture.
-- L'îlot s'affiche sur l'écran principal seulement.
+- L'îlot s'affiche sur un seul écran à la fois : l'écran principal, celui du pointeur ou celui de la fenêtre active (**Réglages**, **Îlot**). Il n'y a pas un îlot par écran. Il suit une fenêtre ou le pointeur avec un court délai, et pas pendant qu'un menu est ouvert.
+- Le plein écran est reconnu à une fenêtre sans cadre qui couvre tout l'écran de l'îlot. Une fenêtre seulement agrandie ne le masque pas. Certains jeux en plein écran exclusif ou jouant sur un autre écran peuvent échapper à cette détection : ajoute alors leur programme à la liste.
 - L'interface est en français.
 - Vérifie que les conditions de chaque service t'autorisent à utiliser plusieurs comptes.
 
