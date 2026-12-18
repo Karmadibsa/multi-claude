@@ -831,7 +831,7 @@ namespace MultiClaude
         // Ouvre ou referme le détail de cette carte.
         public void Open(bool on)
         {
-            if (on == detailed || Leaving) return;
+            if (on == detailed || (on && Leaving)) return;  // une carte qui part peut toujours se refermer
             detailed = on;
             if (on) { seen = flags.Count > 0; Detail.Child = Details(); }
             else if (seen) Unflag();
@@ -1443,7 +1443,7 @@ namespace MultiClaude
         void Restage()
         {
             strip.Height = notch.Deepest;
-            foreach (var chip in chips.Children.OfType<Chip>()) chip.Stage.Height = (chip.Detailed ? Math.Max(notch.Tall, notch.TabTall) : notch.Tall) - 6;
+            foreach (var chip in chips.Children.OfType<Chip>()) chip.Stage.Height = (chip == detailed ? Math.Max(notch.Tall, notch.TabTall) : notch.Tall) - 6;
         }
         Chip tabbed;
 
@@ -1542,6 +1542,8 @@ namespace MultiClaude
             leaving.Stop();
             if (chip == detailed) return;
             if (detailed != null) detailed.Open(false);
+            // Une carte restée ouverte par erreur (refermée pendant qu'elle partait) ne doit pas rester grande et vide.
+            foreach (var other in chips.Children.OfType<Chip>()) if (other != chip && other.Detailed) other.Open(false);
             detailed = chip;
             if (chip != null) chip.Open(true);
             if (backdrop != null) pane.InvalidateVisual();
