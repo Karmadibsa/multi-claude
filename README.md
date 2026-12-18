@@ -25,6 +25,7 @@
 - **Au survol :** la carte du compte s'agrandit et l'îlot descend sous elle seulement, avec le détail de chaque quota.
 - **Bordure d'alerte :** une alerte manquée (quota bas, session qui attend…) entoure la carte du compte de sa couleur jusqu'à ce que tu l'ouvres. Une croix l'efface ; elle disparaît aussi seule quand elle n'est plus vraie.
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
+- **Arrière-plan :** un compte dont tu as fermé la fenêtre mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail. Désactivable dans Réglages > Comptes.
 
 ## Installation
 
