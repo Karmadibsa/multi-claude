@@ -63,6 +63,7 @@ del os.environ[HOME_VAR]  # ne pas le transmettre aux applications lancées
 QUOTA_SECONDS = 300
 SCAN_SECONDS = 15
 ACTIVITY_SECONDS = 2
+HIDDEN_SECONDS = 90  # sans fenêtre et sans travail depuis ce temps : le compte tourne pour rien en arrière-plan
 UPDATE_SECONDS = 6 * 3600  # une requête à GitHub, sans rien y envoyer
 AGY = ("antigravity", None)
 DISPLAY = {"claude": "Claude", "codex": "Codex", "antigravity": "Antigravity"}
@@ -138,6 +139,11 @@ class Backend:
         self.alerts = alerts.Alerts(engine.RUNTIME_DIR / "alerts.json", engine._write_atomic)
         self.codex_main: str | None = None
         self.interrupted = False
+        # Fermer pour de bon un compte dont la fenêtre est fermée mais qui tourne encore en arrière-plan.
+        self.options_file = engine.RUNTIME_DIR / "options.json"
+        self.close_hidden = self.load_options().get("close_hidden", True) is not False
+        self.hidden_since: dict[Key, float] = {}
+        self.shown: set[int] = set()
         self.fetching = False
         self.next_fetch = self.next_scan = self.next_check = 0.0
         self.update = {"version": "", "url": "", "auto": False, "step": ""}  # step : checking, installing, ready
@@ -316,10 +322,76 @@ class Backend:
                 if self.agy.installed and self.agy.due() and (reading is None or not reading.is_alive()):
                     reading = threading.Thread(target=self.agy.read, args=(now,), daemon=True)
                     reading.start()
-                self.messages.put(("work", work))
+                try:
+                    shown = activity.windowed()
+                except OSError:
+                    shown = None
+                self.messages.put(("work", work, shown))
             except (OSError, RuntimeError, ValueError):
                 pass  # un fichier a changé pendant la lecture : on recommence au prochain passage
             time.sleep(ACTIVITY_SECONDS)
+
+    def load_options(self) -> dict:
+        try:
+            saved = json.loads(self.options_file.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return saved if isinstance(saved, dict) else {}
+
+    def set_close_hidden(self, on: bool) -> None:
+        self.close_hidden = on
+        self.hidden_since.clear()
+        try:
+            engine._write_atomic(self.options_file, json.dumps({**self.load_options(), "close_hidden": on}).encode("utf-8"))
+        except OSError:
+            pass
+
+    def reap(self, shown: set[int], now: float) -> None:
+        """Un compte dont on a fermé la fenêtre peut rester ouvert, caché dans la zone de notification.
+        Sans fenêtre et sans session au travail ni en attente depuis HIDDEN_SECONDS, il est fermé pour de bon :
+        ses processus ne prennent plus de mémoire. Une session qui travaille le garde ouvert."""
+        candidates = {key: pids for key, pids in self.running.items()}
+        if self.agy.pids:
+            candidates[AGY] = list(self.agy.pids)
+        for key in list(self.hidden_since):
+            if key not in candidates:
+                del self.hidden_since[key]
+        if not self.close_hidden:
+            return
+        for key, pids in candidates.items():
+            counts = self.working(key) if key != AGY else {"busy": 0, "waiting": 0}
+            if set(pids) & shown or counts["busy"] or counts["waiting"]:
+                self.hidden_since.pop(key, None)
+                continue
+            since = self.hidden_since.setdefault(key, now)
+            if now - since < HIDDEN_SECONDS:
+                continue
+            del self.hidden_since[key]
+            self.close_background(key)
+
+    def close_background(self, key: Key) -> None:
+        label = self.label(key)
+
+        def work() -> str:
+            if key == AGY:
+                for pid in list(self.agy.pids):
+                    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=engine.NO_WINDOW)
+            else:
+                engine.close_instances(engine.APPS[key[0]], None if key[1] is None else [key[1]])
+            self.next_scan = 0.0
+            return f"{label} tournait en arrière-plan sans fenêtre : fermé pour libérer la mémoire"
+
+        if key != AGY:
+            self.run_action(key[0], f"Fermeture de {label}, resté en arrière-plan…", work)
+            return
+
+        def job() -> None:
+            try:
+                self.say(work(), "ok")
+            except (OSError, subprocess.SubprocessError) as error:
+                self.say(str(error), "error")
+
+        self.actions.submit(job)
 
     def working(self, key: Key) -> dict:
         counts = self.work.get(key) if key in self.running else None
@@ -365,7 +437,7 @@ class Backend:
         rows = self.rows()
         fresh = ("Lecture des quotas" if self.fetching and self.last_fetch is None else
                  "Relevé " + ago(time.monotonic() - self.last_fetch) if self.last_fetch is not None else "")
-        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
+        return {"version": engine.MANAGER_VERSION, "update": self.update, "history": str(self.history.path), "close_hidden": self.close_hidden, "fresh": fresh, "fetching": self.fetching, "interrupted": self.interrupted, "status": self.status,
                 "question": self.question, "alerts": self.alerts.state(time.time()),
                 "apps": [{"key": app.key, "display": app.display,
                           "accounts": [self.account(key) for key in rows if key[0] == app.key]}
@@ -438,6 +510,8 @@ class Backend:
             self.work, now = data[0], time.time()
             for key in self.rows():
                 self.alerts.sessions(key, self.label(key), self.working(key) if key in self.running else None, now)
+            if data[1] is not None:
+                self.reap(data[1], time.monotonic())
         elif kind == "fetched":
             self.fetching, self.last_fetch = False, time.monotonic()
         elif kind == "release":
@@ -470,6 +544,8 @@ class Backend:
             self.alerts.push("done", (app_key, name), "Voilà à quoi ressemble une alerte", time.time())
         elif kind == "alerts":
             self.alerts.change(order, time.time())
+        elif kind == "close_hidden":
+            self.set_close_hidden(order.get("value") is True)
         elif kind == "history" and order.get("set") == "clear":
             self.history.clear()
             self.say("Historique effacé", "ok")

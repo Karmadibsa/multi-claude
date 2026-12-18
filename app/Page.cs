@@ -300,6 +300,11 @@ namespace MultiClaude
                 if (k < accounts.Count - 1) body.Children.Add(new Border { Height = 1, Background = Ui.Brush("Line"), Margin = new Thickness(0, 14, 0, 0) });
             }
 
+            Head(body, "En arrière-plan", null);
+            body.Children.Add(Switch("Fermer pour de bon un compte resté en arrière-plan",
+                "Fenêtre fermée, il peut continuer à tourner caché près de l'horloge. Sans session au travail depuis 1 min 30, Multi-Claude le ferme pour libérer la mémoire.",
+                shell.CloseHidden, on => shell.Engine.Send("do", "close_hidden", "value", on)));
+
             Head(body, "Ajouter ou supprimer", null);
             var more = new WrapPanel();
             foreach (var button in new[] { Push("Ajouter un compte Claude", () => shell.Menus.Add("claude", "Claude")), Push("Ajouter un compte Codex", () => shell.Menus.Add("codex", "Codex")),

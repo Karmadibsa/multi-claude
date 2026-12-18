@@ -107,6 +107,30 @@ def details(names: set[str]) -> list[tuple[int, str, str, str]]:
     return found
 
 
+_user32 = ctypes.WinDLL("user32")
+_WindowProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+_user32.EnumWindows.argtypes = [_WindowProc, wintypes.LPARAM]
+_user32.IsWindowVisible.argtypes = [wintypes.HWND]
+_user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+_user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+
+
+def windowed() -> set[int]:
+    """Les processus qui montrent au moins une fenêtre : visible, avec un titre. Une fenêtre réduite dans
+    la barre des tâches compte, une application cachée dans la zone de notification non. Lecture seule."""
+    found: set[int] = set()
+
+    def look(window, _):
+        if _user32.IsWindowVisible(window) and _user32.GetWindowTextLengthW(window) > 0:
+            pid = wintypes.DWORD()
+            _user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+            found.add(pid.value)
+        return True
+
+    _user32.EnumWindows(_WindowProc(look), 0)
+    return found
+
+
 def _inside(path: Path, folder: Path) -> bool:
     return str(path).casefold().startswith(str(folder).casefold() + os.sep)
 
