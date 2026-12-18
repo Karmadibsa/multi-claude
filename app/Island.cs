@@ -711,8 +711,6 @@ namespace MultiClaude
         public bool Detailed { get { return detailed; } }
         // Alertes pas encore vues : une pastille sur la carte, leur texte dans le détail.
         readonly List<Dictionary<string, object>> flags = new List<Dictionary<string, object>>();
-        readonly Border badge = new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-                                             Margin = new Thickness(0, 1, 1, 0), Visibility = Visibility.Collapsed, IsHitTestVisible = false, RenderTransformOrigin = new Point(0.5, 0.5) };
         bool seen;
         // L'îlot s'étire autour de la scène ; les deux vues se relaient par un fondu.
         public readonly Canvas Stage = new Canvas { ClipToBounds = true, Height = Notch.Low - 6, Width = 0 };
@@ -742,10 +740,8 @@ namespace MultiClaude
             Canvas.SetTop(Detail, 6);
             Stage.Children.Add(Detail);
             VerticalAlignment = VerticalAlignment.Top;  // les voisins restent en haut quand l'îlot grandit
-            var layers = new Grid();
-            layers.Children.Add(Stage);
-            layers.Children.Add(badge);
-            Content = layers;
+            Content = Stage;
+            RenderTransformOrigin = new Point(0.5, 0.5);
             MouseEnter += (s, e) => shell.Bar.Hover(this);
             MouseLeave += (s, e) => shell.Bar.Away(this);
             GotKeyboardFocus += (s, e) => { if (InputManager.Current.MostRecentInputDevice is KeyboardDevice) shell.Bar.Open(this); };
@@ -839,6 +835,8 @@ namespace MultiClaude
             detailed = on;
             if (on) { seen = flags.Count > 0; Detail.Child = Details(); }
             else if (seen) Unflag();
+            Tag = on ? "open" : null;  // le modèle « Pill » retire alors son fond de survol
+            Paint();
             Switch();
             if (on && !Motion.Reduced) Flow.Cascade((Panel)Detail.Child, -6);
             else if (!on) Pop(Current, 0);
@@ -894,11 +892,22 @@ namespace MultiClaude
             bool needs = Running && (Ui.Int(account, "waiting") > 0 || Ui.Flag(account, "signed_out"));
             var next = !Settings.Tones ? "" : needs ? "Needs" : Running && Ui.Int(account, "busy") > 0 ? "Works" : "";
             if (next == mood) return;
-            var color = ((SolidColorBrush)Ui.Brush(next == "" ? mood : next)).Color;
             mood = next;
-            Tint(tone, color, next == "Needs" ? (Look.Now.Light ? 0.24 : 0.42) : next == "Works" ? 0.3 : 0);
-            Tint(rim, color, next == "Needs" ? 1 : 0);
+            Paint();
         }
+
+        // Fond : l'état du compte, sauf carte ouverte (elle prend la couleur de l'îlot).
+        // Bordure : la couleur de l'alerte non vue, sinon orange s'il a besoin de toi ; ouverte, aussi verte s'il travaille.
+        void Paint()
+        {
+            string fill = detailed ? "" : mood;
+            Tint(tone, fill == "" ? tone.Color : Shade(fill), fill == "Needs" ? (Look.Now.Light ? 0.24 : 0.42) : fill == "Works" ? 0.3 : 0);
+            string edge = flags.Count > 0 ? Severity(flags.OrderBy(f => Array.IndexOf(order, Ui.Str(f, "kind"))).First())
+                        : mood == "Needs" || (detailed && mood == "Works") ? mood : "";
+            Tint(rim, edge == "" ? rim.Color : Shade(edge), edge == "" ? 0 : 1);
+        }
+
+        static Color Shade(string key) { return ((SolidColorBrush)Ui.Brush(key)).Color; }
 
         static void Tint(SolidColorBrush brush, Color color, double part)
         {
@@ -1031,13 +1040,12 @@ namespace MultiClaude
         {
             flags.RemoveAll(f => Ui.Str(f, "kind") == Ui.Str(alert, "kind"));
             flags.Insert(0, alert);
-            var worst = flags.OrderBy(f => Array.IndexOf(order, Ui.Str(f, "kind"))).First();
-            badge.Background = Ui.Brush(Severity(worst));
-            badge.Visibility = Visibility.Visible;
+            Paint();
             if (detailed) { seen = true; Detail.Child = Details(); Resize(); shell.Bar.Lift(); }
-            if (Motion.Reduced) return;
-            var scale = new ScaleTransform(0.2, 0.2);
-            badge.RenderTransform = scale;
+            if (Motion.Reduced || detailed) return;
+            // La carte sursaute une fois pour se faire remarquer ; sa bordure garde la couleur de l'alerte.
+            var scale = new ScaleTransform(1.12, 1.12);
+            RenderTransform = scale;
             Motion.Run(scale, ScaleTransform.ScaleXProperty, 1, Motion.Long, Motion.Bounce);
             Motion.Run(scale, ScaleTransform.ScaleYProperty, 1, Motion.Long, Motion.Bounce);
         }
@@ -1064,11 +1072,7 @@ namespace MultiClaude
             seen = false;
             if (flags.Count == 0) return;
             flags.Clear();
-            if (Motion.Reduced) { badge.Visibility = Visibility.Collapsed; return; }
-            var scale = new ScaleTransform(1, 1);
-            badge.RenderTransform = scale;
-            Motion.Run(scale, ScaleTransform.ScaleXProperty, 0, Motion.Quick);
-            Motion.Run(scale, ScaleTransform.ScaleYProperty, 0, Motion.Quick, null, 0, (s, e) => { if (flags.Count == 0) badge.Visibility = Visibility.Collapsed; });
+            Paint();
         }
 
         // Le rythme en deux mots : « vide vers 16 h 40 » ou « tient ».
@@ -1217,9 +1221,7 @@ namespace MultiClaude
                 if (backdrop != null) pane.InvalidateVisual();
                 bubbleShift.X = notch.DropCenter;
                 bubbleShift.Y = (notch.Tall - 30) / 2;
-                strip.Height = notch.Deepest;
-                // La carte détaillée descend avec la languette ; les autres gardent la hauteur de l'îlot, en haut.
-                foreach (var chip in chips.Children.OfType<Chip>()) chip.Stage.Height = (chip.Detailed ? Math.Max(notch.Tall, notch.TabTall) : notch.Tall) - 6;
+                Restage();
                 bubble.Opacity = Math.Max(0, Math.Min(1, notch.Drip * 2 - 1));
                 bubble.IsHitTestVisible = notch.Drip > 0.6;
             };
@@ -1349,6 +1351,13 @@ namespace MultiClaude
                 (s, e) => { if (tabTarget <= 0) { notch.BeginAnimation(Notch.TabTallProperty, null); notch.SetValue(Notch.TabTallProperty, 0.0); } });
         }
         double tallTarget = Notch.Low, tabTarget;
+
+        // La carte ouverte descend avec la languette ; les autres gardent la hauteur de l'îlot, en haut.
+        void Restage()
+        {
+            strip.Height = notch.Deepest;
+            foreach (var chip in chips.Children.OfType<Chip>()) chip.Stage.Height = (chip.Detailed ? Math.Max(notch.Tall, notch.TabTall) : notch.Tall) - 6;
+        }
         Chip tabbed;
 
         // La languette suit la carte, qui s'élargit et glisse pendant que l'îlot se recentre.
@@ -1399,6 +1408,10 @@ namespace MultiClaude
             if (chip != null) chip.Open(true);
             if (backdrop != null) pane.InvalidateVisual();
             Lift();
+            // D'une carte à l'autre de même hauteur, rien ne s'anime : placer la languette et les hauteurs tout de suite.
+            Restage();
+            Track();
+            if (chip != null && IsMouseOver) notch.Wobble(Mouse.GetPosition(notch).X);
         }
 
         // Un clic passe à la fenêtre du compte. Réglage « au clic » : le premier agrandit d'abord l'îlot.

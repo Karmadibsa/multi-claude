@@ -204,11 +204,16 @@
         <ControlTemplate TargetType="Button">
           <Grid Background="Transparent">
             <Border CornerRadius="13" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1.5"/>
-            <ContentPresenter VerticalAlignment="Center"/>
+            <ContentPresenter x:Name="Body" VerticalAlignment="Center"/>
             <Border x:Name="Hover" CornerRadius="16" Background="{StaticResource Glow}" Opacity="0" IsHitTestVisible="False"/>
             <Border x:Name="Ring" CornerRadius="16" BorderThickness="2" BorderBrush="{StaticResource Focus}" Opacity="0" IsHitTestVisible="False"/>
           </Grid>
           <ControlTemplate.Triggers>
+            <!-- Carte ouverte : elle fait partie de l'îlot, sans fond de survol ; seule sa bordure de couleur reste. -->
+            <Trigger Property="Tag" Value="open">
+              <Setter TargetName="Hover" Property="Visibility" Value="Collapsed"/>
+              <Setter TargetName="Body" Property="VerticalAlignment" Value="Top"/>
+            </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
               <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0.1" Duration="Quick"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
               <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="Hover" Storyboard.TargetProperty="Opacity" To="0" Duration="Base"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
