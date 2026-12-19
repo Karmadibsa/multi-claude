@@ -23,7 +23,7 @@ namespace MultiClaude
 
         const int Taken = 1409;  // ERROR_HOT_KEY_ALREADY_REGISTERED
         const uint Alt = 1, Ctrl = 2, Shift = 4, Win = 8, NoRepeat = 0x4000;
-        const string Store = @"Software\MultiClaude\Keys";
+        const string Store = @"Software\Quotax\Keys";
 
         public static readonly List<Shortcut> All = new List<Shortcut>();
         static readonly Dictionary<string, string> errors = new Dictionary<string, string>();

@@ -1,8 +1,8 @@
-"""Moteur de MultiClaude.exe : lit les quotas, ouvre et ferme les comptes.
+"""Moteur de Quotax.exe : lit les quotas, ouvre et ferme les comptes.
 
 Dialogue avec l'application par lignes JSON : commandes sur l'entrée, état sur la sortie.
 
-    python backend.py                                  lancé par MultiClaude.exe
+    python backend.py                                  lancé par Quotax.exe
     python backend.py --sign-in <claude|codex> <nom>   connexion, dans une console
 
 Les profils sont ceux de ce dossier ou, s'il n'en a pas, ceux de l'installation du Bureau.

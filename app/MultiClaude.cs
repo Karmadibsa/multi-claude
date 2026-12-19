@@ -1,4 +1,4 @@
-// MultiClaude.exe : un îlot en haut de l'écran (Island.cs) avec le quota de chaque compte,
+// Quotax.exe : un îlot en haut de l'écran (Island.cs) avec le quota de chaque compte,
 // et de petits menus (Menus.cs) pour ouvrir, fermer et connecter les comptes.
 // L'interface ne fait qu'afficher : backend.py lit les quotas et agit sur les applications.
 using System;
@@ -498,8 +498,42 @@ namespace MultiClaude
 
     static class Settings
     {
-        const string Key = @"Software\MultiClaude";
+        const string Key = @"Software\Quotax";
+        const string OldKey = @"Software\MultiClaude";  // avant le changement de nom
         const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        // Multi-Claude s'appelle maintenant Quotax : reprendre ses réglages (l'ancienne clé est gardée),
+        // son lancement au démarrage et son entrée du menu Démarrer. Ne fait rien la deuxième fois.
+        public static void Migrate()
+        {
+            try
+            {
+                using (var now = Registry.CurrentUser.OpenSubKey(Key))
+                using (var old = Registry.CurrentUser.OpenSubKey(OldKey))
+                    if (now == null && old != null)
+                        using (var target = Registry.CurrentUser.CreateSubKey(Key)) Copy(old, target);
+                using (var run = Registry.CurrentUser.OpenSubKey(Run, true))
+                    if (run != null && run.GetValue("MultiClaude") != null)
+                    {
+                        run.DeleteValue("MultiClaude", false);
+                        run.SetValue("Quotax", "\"" + Program.Exe + "\"");
+                    }
+                var oldLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Multi-Claude.lnk");
+                if (File.Exists(oldLink)) File.Delete(oldLink);
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException || error is System.Security.SecurityException)) throw;
+            }
+        }
+
+        static void Copy(RegistryKey from, RegistryKey to)
+        {
+            foreach (var name in from.GetValueNames()) to.SetValue(name, from.GetValue(name), from.GetValueKind(name));
+            foreach (var child in from.GetSubKeyNames())
+                using (var source = from.OpenSubKey(child))
+                using (var target = to.CreateSubKey(child)) Copy(source, target);
+        }
 
         static int Read(string name, int missing)
         {
@@ -587,13 +621,13 @@ namespace MultiClaude
 
         public static bool AtStartup
         {
-            get { using (var key = Registry.CurrentUser.OpenSubKey(Run)) return key != null && key.GetValue("MultiClaude") != null; }
+            get { using (var key = Registry.CurrentUser.OpenSubKey(Run)) return key != null && key.GetValue("Quotax") != null; }
             set
             {
                 using (var key = Registry.CurrentUser.CreateSubKey(Run))
                 {
-                    if (value) key.SetValue("MultiClaude", "\"" + Program.Exe + "\"");
-                    else key.DeleteValue("MultiClaude", false);
+                    if (value) key.SetValue("Quotax", "\"" + Program.Exe + "\"");
+                    else key.DeleteValue("Quotax", false);
                 }
             }
         }
@@ -604,7 +638,7 @@ namespace MultiClaude
             try
             {
                 var folder = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-                var path = Path.Combine(folder, "Multi-Claude.lnk");
+                var path = Path.Combine(folder, "Quotax.lnk");
                 dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
                 dynamic link = shell.CreateShortcut(path);
                 if (File.Exists(path) && string.Equals((string)link.TargetPath, Program.Exe, StringComparison.OrdinalIgnoreCase)) return;
@@ -741,7 +775,7 @@ namespace MultiClaude
 
         public void Browse(string link)
         {
-            if (!link.StartsWith("https://github.com/Karmadibsa/multi-claude/")) return;
+            if (!link.StartsWith("https://github.com/Karmadibsa/quotax/")) return;
             try { Process.Start(link); }
             catch (System.ComponentModel.Win32Exception) { Say("Navigateur introuvable. L'adresse est : " + link, "error"); }
         }
@@ -870,6 +904,15 @@ namespace MultiClaude
         static int Main(string[] args)
         {
             Exe = Process.GetCurrentProcess().MainModule.FileName;
+            // L'ancien nom, gardé pour les raccourcis existants : il passe la main à Quotax.exe.
+            var renamed = Path.Combine(Path.GetDirectoryName(Exe), "Quotax.exe");
+            if (string.Equals(Path.GetFileName(Exe), "MultiClaude.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(renamed))
+            {
+                var forwarded = string.Join(" ", args.Select(a => "\"" + a.Replace("\"", "\\\"") + "\"").ToArray());
+                Process.Start(new ProcessStartInfo(renamed, forwarded) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Exe) });
+                return 0;
+            }
+            Settings.Migrate();
             // Après une mise à jour : laisser l'ancienne version se fermer.
             bool fresh = args.Length == 2 && args[0] == "--after";
             int before;

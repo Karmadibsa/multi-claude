@@ -604,7 +604,7 @@ namespace MultiClaude
         }
 
         // --- Signaler : la page GitHub s'ouvre déjà remplie, c'est l'utilisateur qui l'envoie.
-        const string Issues = "https://github.com/Karmadibsa/multi-claude/issues";
+        const string Issues = "https://github.com/Karmadibsa/quotax/issues";
         string subject = "", details = "";
         int kind;
         bool facts = true;

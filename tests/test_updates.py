@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 import engine
 
-REPO = "https://github.com/Karmadibsa/multi-claude"
+REPO = "https://github.com/Karmadibsa/quotax"
 
 
 def _release(tag: str, **more) -> dict:
@@ -70,7 +70,7 @@ class VersionTests(unittest.TestCase):
         self.assertNotEqual(engine.UPSTREAM_REPO, engine._GITHUB_REPO)
         with mock.patch.object(engine.urllib.request, "urlopen", side_effect=URLError("x")) as opened:
             engine._github_data("releases")
-        self.assertIn("/repos/Karmadibsa/multi-claude/", opened.call_args.args[0].full_url)
+        self.assertIn("/repos/Karmadibsa/quotax/", opened.call_args.args[0].full_url)
 
 
 class InstallTests(unittest.TestCase):

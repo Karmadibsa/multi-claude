@@ -2458,7 +2458,7 @@ assert started.wait(3)
               mock.patch.object(engine, "_github_data", side_effect=[comparison, newest, installed, {"status": "ahead"}]) as github):
             (self.root / ".git").mkdir()
             self.assertEqual(engine.check_update(), (
-                "Source commit bbbbbbb", f"https://github.com/Karmadibsa/multi-claude/compare/{head}...main",
+                "Source commit bbbbbbb", f"https://github.com/Karmadibsa/quotax/compare/{head}...main",
             ))
             self.assertEqual(github.call_args_list, [mock.call(f"compare/main...{head}?per_page=1"),
                                                     mock.call(f"git/trees/{upstream}"),
@@ -2525,7 +2525,7 @@ assert started.wait(3)
 
         def git_with_official_origin(*args, **kwargs):
             if args == ("remote", "get-url", "origin"):
-                return "https://github.com/Karmadibsa/multi-claude.git"
+                return "https://github.com/Karmadibsa/quotax.git"
             return original_git(*args, **kwargs)
 
         with (mock.patch.object(engine, "CODE_DIR", checkout),
@@ -2540,8 +2540,8 @@ assert started.wait(3)
             self.assertEqual(local.read_text(encoding="utf-8"), "updated")
 
     def test_milestone_and_update_notices_show_count_and_release_link(self) -> None:
-        url = "https://github.com/Karmadibsa/multi-claude/releases/tag/v2.0.2"
-        downloads = "https://github.com/Karmadibsa/multi-claude/releases/expanded_assets/v2.0.2"
+        url = "https://github.com/Karmadibsa/quotax/releases/tag/v2.0.2"
+        downloads = "https://github.com/Karmadibsa/quotax/releases/expanded_assets/v2.0.2"
         with (mock.patch.object(engine, "take_launch_milestone", return_value=100),
               mock.patch.object(engine.sys, "frozen", True, create=True),
               mock.patch.object(engine, "can_auto_update", return_value=False),
@@ -2563,7 +2563,7 @@ assert started.wait(3)
         browser.assert_called_once_with(downloads)
 
     def test_source_update_popup_routes_update_and_release_details(self) -> None:
-        repo = "https://github.com/Karmadibsa/multi-claude"
+        repo = "https://github.com/Karmadibsa/quotax"
         changes = f"{repo}/compare/v2.0.1...main"
         for auto, keys, target, result in (
             (True, ["y", "ENTER"], None, False),

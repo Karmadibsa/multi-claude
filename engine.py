@@ -114,7 +114,7 @@ STATE_FILE = RUNTIME_DIR / "state.json"
 CODE_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 # Quotax version. A release is tagged v<MANAGER_VERSION> and CI checks that both match.
 MANAGER_VERSION = "3.5.0"
-_GITHUB_REPO = "Karmadibsa/multi-claude"
+_GITHUB_REPO = "Karmadibsa/quotax"
 _GITHUB_URL = f"https://github.com/{_GITHUB_REPO}"
 # Development only: the project Quotax comes from, and the last version merged from it.
 # Never queried or offered to users, so upstream files cannot replace the fork's files.
@@ -125,7 +125,7 @@ _SOURCE_UPDATE_FILES = {"main.py", "engine.py", "usage.py", "launcher.pyw", "afk
                         "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "relaunch.py", "preflight.py", "build.bat", "app"}
 # Release ZIP updates.
 _ZIP_ROOT = "Multi-Claude/"
-_ZIP_REQUIRED = ("MultiClaude.exe", "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "relaunch.py", "preflight.py", "engine.py", "usage.py",
+_ZIP_REQUIRED = ("Quotax.exe", "backend.py", "activity.py", "alerts.py", "diagnostic.py", "history.py", "backup.py", "relaunch.py", "preflight.py", "engine.py", "usage.py",
                  "main.py", "afk.py", "launcher.pyw")
 _USER_DIRS = ("ClaudeProfiles", "CodexProfiles", "data")
 _BACKUP_DIRNAME = "previous-version"
@@ -483,7 +483,7 @@ def update_download_url(release_url: str) -> str:
 def can_auto_update() -> bool:
     if _is_checkout():
         return shutil.which("git") is not None
-    return not getattr(sys, "frozen", False) and (CODE_DIR / "MultiClaude.exe").is_file()
+    return not getattr(sys, "frozen", False) and (CODE_DIR / "Quotax.exe").is_file()
 
 
 def apply_update() -> None:

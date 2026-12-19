@@ -4,7 +4,7 @@
 python -m unittest discover
 ```
 
-`build.bat` compile `MultiClaude.exe`. La CI lance les tests sous Python 3.9 et 3.12 et compile l'exe à chaque push et pull request.
+`build.bat` compile `Quotax.exe`. La CI lance les tests sous Python 3.9 et 3.12 et compile l'exe à chaque push et pull request.
 
 ## Mouvement
 
@@ -87,7 +87,7 @@ Get-FileHash .\Multi-Claude-vX.Y.Z.zip -Algorithm SHA256
 
 | Copie | Ce qui est proposé | Installation |
 | --- | --- | --- |
-| ZIP d'une release | La release stable la plus récente de `Karmadibsa/multi-claude` | Remplace les fichiers du programme |
+| ZIP d'une release | La release stable la plus récente de `Karmadibsa/quotax` | Remplace les fichiers du programme |
 | Clone Git | Les commits de `main` du fork qui changent le programme | `git merge --ff-only`, sur `main`, sans changement local |
 
 L'îlot vérifie au lancement puis toutes les 6 heures, et ne propose que les releases. Sur un clone Git, il ouvre la page de la release au lieu de l'installer. Le gestionnaire en console (`main.py`) vérifie à son démarrage et suit le tableau ci-dessus.

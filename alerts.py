@@ -1,6 +1,6 @@
 """Décide quand prévenir : quota presque épuisé ou revenu, session qui attend, travail terminé, connexion expirée.
 
-Ce module ne lit rien des comptes et n'affiche rien. backend.py lui donne ce qu'il observe, MultiClaude.exe
+Ce module ne lit rien des comptes et n'affiche rien. backend.py lui donne ce qu'il observe, Quotax.exe
 montre le résultat. Réglages et derniers quotas signalés sont gardés dans data/alerts.json : un redémarrage
 ne répète pas une alerte.
 """

@@ -37,9 +37,9 @@
 
 Il faut Windows 10 ou 11 (64 bits) et au moins une des applications Claude, Codex ou Antigravity. Python est fourni dans le ZIP (environ 14 Mo), il n'y a rien d'autre à installer. Seule la v3.0.0 demande encore [Python](https://www.python.org/downloads/windows/) 3.9 ou plus récent.
 
-1. Télécharge **`Multi-Claude-vX.Y.Z.zip`** depuis la [dernière version](https://github.com/Karmadibsa/multi-claude/releases/latest).
+1. Télécharge **`Multi-Claude-vX.Y.Z.zip`** depuis la [dernière version](https://github.com/Karmadibsa/quotax/releases/latest).
 2. Décompresse-le où tu veux, sauf dans `Program Files` : l'application écrit dans son dossier.
-3. Lance `MultiClaude.exe`. Garde-le avec les autres fichiers, il en a besoin.
+3. Lance `Quotax.exe`. Garde-le avec les autres fichiers, il en a besoin.
 
 L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**, puis **Exécuter quand même**. Tu peux aussi le compiler toi-même, voir [Développement](#développement).
 
@@ -175,7 +175,7 @@ Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes conn
 | `backup.py` | Export et restauration des réglages |
 | `engine.py`, `usage.py`, `main.py`, `afk.py` | AI Multi-Instance |
 
-Pour compiler l'application, double-clique sur `build.bat` : il crée `MultiClaude.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :
+Pour compiler l'application, double-clique sur `build.bat` : il crée `Quotax.exe` avec le compilateur déjà présent dans Windows. Pour refaire le ZIP et lancer les tests, il faut Python 3.9 ou plus récent :
 
 ```powershell
 python tools/package.py 3.5.0

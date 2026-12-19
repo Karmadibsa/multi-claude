@@ -1,6 +1,6 @@
 """Sauvegarde et restauration des réglages de Quotax, dans un seul fichier JSON versionné.
 
-Sont sauvegardés : les réglages de l'îlot (registre HKCU\\Software\\MultiClaude), les noms d'affichage des comptes,
+Sont sauvegardés : les réglages de l'îlot (registre HKCU\\Software\\Quotax), les noms d'affichage des comptes,
 les réglages d'alerte (sans les alertes déjà signalées) et data/options.json.
 Ne sont JAMAIS lus ni écrits : connexions, jetons, cookies, sessions, contenu des profils, historique des quotas.
 Seuls les trois fichiers listés dans FILES sont ouverts, et chaque valeur est contrôlée une par une.
@@ -41,8 +41,8 @@ def account_key(key) -> bool:
 
 # --- Registre Windows --- #
 class WinRegistry:
-    """Lit et écrit seulement HKCU\\Software\\MultiClaude et sa sous-clé Bar."""
-    PATH = r"Software\MultiClaude"
+    """Lit et écrit seulement HKCU\\Software\\Quotax et sa sous-clé Bar."""
+    PATH = r"Software\Quotax"
 
     def read(self) -> tuple[dict, dict]:
         import winreg
