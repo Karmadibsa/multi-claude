@@ -7,9 +7,11 @@ donc pas de boucle. Rien ne s'ouvre sans l'accord de l'utilisateur.
 """
 from __future__ import annotations
 
+from typing import Optional
+
 WINDOW_SECONDS = 600  # un compte disparu compte pour une mise à jour pendant ce délai
 
-Name = str | None  # nom du profil, ou None pour l'instance principale
+Name = Optional[str]  # nom du profil, ou None pour l'instance principale
 
 
 class Relaunch:
