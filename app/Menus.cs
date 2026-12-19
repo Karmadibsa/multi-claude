@@ -151,7 +151,7 @@ namespace MultiClaude
             items.Add(Item("Réglages…", () => shell.Configure("Apparence")));
             items.Add(Item("Signaler un problème…", () => shell.Configure("Aide")));
             items.Add(Line());
-            items.Add(Item("Quitter Multi-Claude", shell.Quit));
+            items.Add(Item("Quitter Quotax", shell.Quit));
             return items;
         }
 
@@ -185,7 +185,7 @@ namespace MultiClaude
 
         protected Card(double width)
         {
-            Title = "Multi-Claude";
+            Title = "Quotax";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;

@@ -49,11 +49,11 @@ Dans `theme.xaml`, une durée s'écrit par son nom (`Duration="Quick"`) : elle s
 
 ## Publier une version
 
-La version de Multi-Claude est `MANAGER_VERSION` dans `engine.py`. Le tag, le nom du ZIP et la version proposée aux utilisateurs en découlent.
+La version de Quotax est `MANAGER_VERSION` dans `engine.py`. Le tag, le nom du ZIP et la version proposée aux utilisateurs en découlent.
 
 1. Dans un même commit sur `main` :
    - augmente `MANAGER_VERSION` (`X.Y.Z`), et les trois numéros de `app/Version.cs` ;
-   - dans `CHANGELOG.md`, renomme « Multi-Claude, prochaine version » en `## Multi-Claude vX.Y.Z — Titre` ;
+   - dans `CHANGELOG.md`, renomme « Quotax, prochaine version » en `## Quotax vX.Y.Z — Titre` ;
    - mets à jour le nom du ZIP dans la section Installation du README.
 2. Pousse `main` et attends que la CI soit verte.
 3. Crée et pousse le tag :
@@ -81,7 +81,7 @@ Get-FileHash .\Multi-Claude-vX.Y.Z.zip -Algorithm SHA256
 
 **Retirer une mauvaise version.** Sur GitHub, repasse la release en brouillon ou coche « pre-release » : elle n'est plus proposée. Corrige, puis publie un numéro **supérieur**. Ne déplace pas et ne réutilise pas un tag publié.
 
-**Sur un PC déjà mis à jour.** Quitte Multi-Claude, puis copie le contenu de `previous-version/` par-dessus le dossier de l'application. Sans ce dossier (mise à jour faite à la main), décompresse l'ancien ZIP par-dessus. Ne supprime jamais `ClaudeProfiles/`, `CodexProfiles/` ni `data/`. La version retirée ne doit plus être publiée, sinon elle sera de nouveau proposée.
+**Sur un PC déjà mis à jour.** Quitte Quotax, puis copie le contenu de `previous-version/` par-dessus le dossier de l'application. Sans ce dossier (mise à jour faite à la main), décompresse l'ancien ZIP par-dessus. Ne supprime jamais `ClaudeProfiles/`, `CodexProfiles/` ni `data/`. La version retirée ne doit plus être publiée, sinon elle sera de nouveau proposée.
 
 ## Mises à jour : ce qui est consulté
 

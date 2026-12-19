@@ -1700,7 +1700,7 @@ def _show_update(update: str, url: str) -> bool:
             except RuntimeError as e:
                 status = f"  {RED}{e}{RESET}"
                 continue
-            _draw([*lines, f"  {GREEN}Update installed. Press any key to close, then restart Multi-Claude.{RESET}"])
+            _draw([*lines, f"  {GREEN}Update installed. Press any key to close, then restart Quotax.{RESET}"])
             getkey()
             return False
         target_url = url if key == "g" else download_url

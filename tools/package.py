@@ -66,7 +66,7 @@ def write_zip(target: Path, python: Path | None, root: Path = ROOT) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Construit le ZIP de Multi-Claude.")
+    parser = argparse.ArgumentParser(description="Construit le ZIP de Quotax.")
     parser.add_argument("version", help="par exemple 3.5.0")
     parser.add_argument("--sans-python", action="store_true", help="ne pas inclure Python")
     options = parser.parse_args()

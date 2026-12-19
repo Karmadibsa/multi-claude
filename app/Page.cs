@@ -29,7 +29,7 @@ namespace MultiClaude
         {
             this.shell = shell;
             this.tab = tab;
-            Title = "Réglages de Multi-Claude";
+            Title = "Réglages de Quotax";
             Width = 780;
             Height = 620;
             MinWidth = 700;
@@ -472,11 +472,11 @@ namespace MultiClaude
 
             Head(body, "En arrière-plan", null);
             body.Children.Add(Switch("Fermer pour de bon un compte resté en arrière-plan",
-                "Fenêtre fermée, il peut continuer à tourner caché près de l'horloge. Sans session au travail depuis 1 min 30, Multi-Claude le ferme pour libérer la mémoire.",
+                "Fenêtre fermée, il peut continuer à tourner caché près de l'horloge. Sans session au travail depuis 1 min 30, Quotax le ferme pour libérer la mémoire.",
                 shell.CloseHidden, on => shell.Engine.Send("do", "close_hidden", "value", on)));
 
             body.Children.Add(Switch("Proposer de rouvrir les comptes après une mise à jour",
-                "Quand Claude ou Codex se met à jour, Windows ferme leurs fenêtres. Multi-Claude propose alors de rouvrir celles qui étaient ouvertes, sans rien lancer sans ton accord.",
+                "Quand Claude ou Codex se met à jour, Windows ferme leurs fenêtres. Quotax propose alors de rouvrir celles qui étaient ouvertes, sans rien lancer sans ton accord.",
                 shell.OfferRelaunch, on => shell.Engine.Send("do", "offer_relaunch", "value", on)));
 
             Head(body, "Ajouter ou supprimer", null);
@@ -619,7 +619,7 @@ namespace MultiClaude
             var step = Ui.Str(shell.Update, "step");
             var next = Ui.Str(shell.Update, "version");
             bool auto = Ui.Flag(shell.Update, "auto");
-            release.Text = next == "" ? "Multi-Claude " + shell.Version : "Multi-Claude " + next + " est disponible";
+            release.Text = next == "" ? "Quotax " + shell.Version : "Quotax " + next + " est disponible";
             releaseNote.Text = step == "checking" ? "Recherche d'une nouvelle version…"
                 : step == "installing" || step == "ready" ? "Installation en cours, l'îlot va redémarrer."
                 : next == "" ? "Aucune version plus récente trouvée."
@@ -669,7 +669,7 @@ namespace MultiClaude
             body.Children.Add(top);
             News();
 
-            Head(body, "Diagnostic", "Ce que Multi-Claude sait de ton installation. Tout reste sur ce PC : rien n'est envoyé. Les noms de comptes, e-mails, dossiers personnels et jetons sont masqués.");
+            Head(body, "Diagnostic", "Ce que Quotax sait de ton installation. Tout reste sur ce PC : rien n'est envoyé. Les noms de comptes, e-mails, dossiers personnels et jetons sont masqués.");
             diagLines = Ui.Text("", 12, "Muted");
             diagLines.TextWrapping = TextWrapping.Wrap;
             AutomationProperties.SetLiveSetting(diagLines, AutomationLiveSetting.Polite);
@@ -725,13 +725,13 @@ namespace MultiClaude
 
         void SaveSettings()
         {
-            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = "reglages-multi-claude.json", Filter = "Réglages Multi-Claude|*.json", DefaultExt = ".json" };
+            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = "reglages-quotax.json", Filter = "Réglages Quotax|*.json", DefaultExt = ".json" };
             if (dialog.ShowDialog(this) == true) shell.Engine.Send("do", "backup", "set", "export", "path", dialog.FileName);
         }
 
         void LoadSettings()
         {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Réglages Multi-Claude|*.json", DefaultExt = ".json" };
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "Réglages Quotax|*.json", DefaultExt = ".json" };
             if (dialog.ShowDialog(this) == true) shell.Engine.Send("do", "backup", "set", "import", "path", dialog.FileName);
         }
 
@@ -819,7 +819,7 @@ namespace MultiClaude
         public static string Facts(Shell shell)
         {
             var lines = new List<string>();
-            lines.Add("Multi-Claude " + (shell.Version == "" ? "(version inconnue)" : shell.Version));
+            lines.Add("Quotax " + (shell.Version == "" ? "(version inconnue)" : shell.Version));
             using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
                 lines.Add("Windows, version " + (key == null ? "inconnue" : key.GetValue("CurrentBuildNumber") + "." + key.GetValue("UBR")) + ", écran à " + Math.Round(Depth.Pixels * 100) + " %");
             lines.Add("Style " + Look.Now.Label.ToLower() + (Look.Now.Tint == null ? "" : ", effet " + (Settings.Glass + 1) + " sur 4") + ", animations " + Motion.Levels[Math.Max(0, Math.Min(3, Settings.Motion))].ToLower());
@@ -915,7 +915,7 @@ namespace MultiClaude
 
         void Save(Shell shell, string text)
         {
-            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = "diagnostic-multi-claude.json", Filter = "Rapport JSON|*.json|Texte|*.txt", DefaultExt = ".json" };
+            var dialog = new Microsoft.Win32.SaveFileDialog { FileName = "diagnostic-quotax.json", Filter = "Rapport JSON|*.json|Texte|*.txt", DefaultExt = ".json" };
             if (dialog.ShowDialog(this) != true) return;
             try { System.IO.File.WriteAllText(dialog.FileName, text, new System.Text.UTF8Encoding(false)); shell.Say("Rapport enregistré", "ok"); Close(); }
             catch (System.IO.IOException error) { shell.Say("Enregistrement impossible : " + error.Message, "error"); }

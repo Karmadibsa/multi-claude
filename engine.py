@@ -112,11 +112,11 @@ STATE_FILE = RUNTIME_DIR / "state.json"
 # The folder holding the program itself. Updates only ever touch this one: PROJECT_DIR
 # may point at another installation whose profiles are being reused.
 CODE_DIR = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-# Multi-Claude version. A release is tagged v<MANAGER_VERSION> and CI checks that both match.
+# Quotax version. A release is tagged v<MANAGER_VERSION> and CI checks that both match.
 MANAGER_VERSION = "3.5.0"
 _GITHUB_REPO = "Karmadibsa/multi-claude"
 _GITHUB_URL = f"https://github.com/{_GITHUB_REPO}"
-# Development only: the project Multi-Claude comes from, and the last version merged from it.
+# Development only: the project Quotax comes from, and the last version merged from it.
 # Never queried or offered to users, so upstream files cannot replace the fork's files.
 UPSTREAM_REPO = "Zoltak-Dev/ai-multi-instance"
 UPSTREAM_VERSION = "2.1.0"
@@ -372,7 +372,7 @@ def _github_data(endpoint: str) -> dict | list | None:
 
 
 def _newest_release() -> tuple[str, dict] | None:
-    """Newest stable Multi-Claude release above this version that ships its ZIP."""
+    """Newest stable Quotax release above this version that ships its ZIP."""
     releases = _github_data("releases?per_page=30")
     if not isinstance(releases, list):
         return None

@@ -1,8 +1,8 @@
 // Ce que Windows affiche dans Propriétés, Détails. Même numéro que MANAGER_VERSION dans engine.py (vérifié par les tests).
 using System.Reflection;
 
-[assembly: AssemblyTitle("Multi-Claude")]
-[assembly: AssemblyProduct("Multi-Claude")]
+[assembly: AssemblyTitle("Quotax")]
+[assembly: AssemblyProduct("Quotax")]
 [assembly: AssemblyDescription("Quotas et sessions Claude, Codex et Antigravity")]
 [assembly: AssemblyCompany("Karmadibsa")]
 [assembly: AssemblyCopyright("Licence MIT")]

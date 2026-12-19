@@ -94,7 +94,7 @@ UPDATE_ERRORS = {
     "Could not reach": "GitHub est injoignable.",
     "This release cannot": "Cette version ne peut pas être vérifiée.",
     "The release archive": "L'archive de cette version est incomplète.",
-    "Could not write": "Le dossier de Multi-Claude est protégé en écriture.",
+    "Could not write": "Le dossier de Quotax est protégé en écriture.",
     "A file could not": "Un fichier est utilisé par un autre programme.",
 }
 

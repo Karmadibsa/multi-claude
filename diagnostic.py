@@ -1,4 +1,4 @@
-"""Diagnostic local : ce que Multi-Claude sait de lui-même, expurgé avant d'être montré ou enregistré.
+"""Diagnostic local : ce que Quotax sait de lui-même, expurgé avant d'être montré ou enregistré.
 
 Rien n'est envoyé : le rapport est affiché, puis enregistré par l'utilisateur s'il le veut.
 Expurgation : noms de comptes, adresses e-mail, dossier personnel, jetons, cookies et identifiants de session.
@@ -102,7 +102,7 @@ def cause(error: str, installed: bool = True) -> tuple[str, str]:
     if "ouvre antigravity" in low:
         return "application fermée", "Ouvre Antigravity : ses quotas ne se lisent que lorsqu'il tourne."
     if any(word in low for word in ("unexpected", "format", "json", "schema", "incompat", "version")):
-        return "incompatibilité", "L'application a peut-être changé de format : vérifie les mises à jour de Multi-Claude."
+        return "incompatibilité", "L'application a peut-être changé de format : vérifie les mises à jour de Quotax."
     return "autre", "Actualise ; si cela persiste, exporte ce rapport et joins-le à un signalement."
 
 
@@ -132,7 +132,7 @@ def build(facts: dict, names: list[str], home: str, now: float | None = None) ->
     Les noms de comptes y sont déjà remplacés par « Compte N » ; `redact_data` est une seconde barrière
     pour tout ce qui vient d'ailleurs (messages d'erreur, noms de fichiers).
     """
-    report = {"rapport": "Diagnostic Multi-Claude", "genere": clock(now or time.time()), **facts}
+    report = {"rapport": "Diagnostic Quotax", "genere": clock(now or time.time()), **facts}
     return redact_data(report, names, home)
 
 
@@ -142,7 +142,7 @@ def render(report: dict) -> str:
 
 def summary(report: dict) -> list[str]:
     """Quelques lignes lisibles pour la page Réglages : ce qui sera exporté, en plus court."""
-    lines = [f"Multi-Claude {report.get('multi_claude', '?')}, Windows {report.get('windows', '?')}, Python {report.get('python', '?')}"]
+    lines = [f"Quotax {report.get('multi_claude', '?')}, Windows {report.get('windows', '?')}, Python {report.get('python', '?')}"]
     for app in report.get("applications", []):
         state = "absente" if not app.get("installee") else "ouverte" if app.get("ouverte") else "installée"
         version = f" {app['version']}" if app.get("version") else ""

@@ -1,4 +1,4 @@
-// L'icône de Multi-Claude dans la zone de notification : clic pour montrer ou masquer l'îlot,
+// L'icône de Quotax dans la zone de notification : clic pour montrer ou masquer l'îlot,
 // clic droit pour ouvrir un compte, régler, actualiser ou quitter. Aussi le support des notifications Windows.
 using System;
 using System.Collections.Generic;
@@ -17,7 +17,7 @@ namespace MultiClaude
         public static void Start(Shell owner)
         {
             shell = owner;
-            icon = new NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Program.Exe), Text = "Multi-Claude", Visible = true };
+            icon = new NotifyIcon { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Program.Exe), Text = "Quotax", Visible = true };
             icon.MouseUp += (s, e) =>
             {
                 if (e.Button == MouseButtons.Left) shell.Bar.Toggle();
@@ -32,7 +32,7 @@ namespace MultiClaude
             if (icon == null) return;
             var accounts = shell.Accounts().ToList();
             var left = accounts.SelectMany(a => Ui.List(a, "limits").Where(l => Ui.Flag(l, "main"))).Select(l => Ui.Int(l, "left")).ToList();
-            var text = "Multi-Claude";
+            var text = "Quotax";
             if (accounts.Count > 0)
             {
                 int open = accounts.Count(a => Ui.Flag(a, "running"));
@@ -48,7 +48,7 @@ namespace MultiClaude
         {
             if (icon == null) return;
             click = open;
-            icon.ShowBalloonTip(8000, "Multi-Claude", text, ToolTipIcon.None);
+            icon.ShowBalloonTip(8000, "Quotax", text, ToolTipIcon.None);
         }
 
         static void Menu()

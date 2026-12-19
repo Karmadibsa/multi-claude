@@ -274,8 +274,8 @@ namespace MultiClaude
             var python = FindPython();
             if (python == null)
             {
-                var answer = MessageBox.Show("Multi-Claude a besoin de Python 3.9 ou plus récent, introuvable sur ce PC.\n\nOuvrir la page de téléchargement de Python ? Relance ensuite Multi-Claude.",
-                    "Multi-Claude", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                var answer = MessageBox.Show("Quotax a besoin de Python 3.9 ou plus récent, introuvable sur ce PC.\n\nOuvrir la page de téléchargement de Python ? Relance ensuite Quotax.",
+                    "Quotax", MessageBoxButton.YesNo, MessageBoxImage.Information);
                 if (answer == MessageBoxResult.Yes) Process.Start("https://www.python.org/downloads/windows/");
                 Application.Current.Shutdown();
                 return;
@@ -675,7 +675,7 @@ namespace MultiClaude
                 Say((hung ? "Le moteur des quotas ne répondait plus." : "Le moteur des quotas s'est arrêté.") + " Redémarrage dans " + Ui.Int(state, hung ? "engine_hung" : "engine_down") + " s…", "error");
                 return;
             }
-            if (state.ContainsKey("engine_failed")) { Say("Le moteur des quotas ne redémarre pas après 5 essais. Menu de l'îlot > Relancer le moteur, ou quitte et relance Multi-Claude.", "error"); return; }
+            if (state.ContainsKey("engine_failed")) { Say("Le moteur des quotas ne redémarre pas après 5 essais. Menu de l'îlot > Relancer le moteur, ou quitte et relance Quotax.", "error"); return; }
             bool interrupted = Interrupted;
             int restored = Ui.Int(state, "restored");
             bool imported = restoredSeen >= 0 && restored != restoredSeen;  // réglages restaurés : relire le registre
@@ -716,7 +716,7 @@ namespace MultiClaude
         // Une nouvelle version : annoncée une fois, puis gardée en haut du menu.
         void News()
         {
-            if (Fresh) { Fresh = false; Say("Multi-Claude est à jour : version " + Version, "ok"); }
+            if (Fresh) { Fresh = false; Say("Quotax est à jour : version " + Version, "ok"); }
             var step = Ui.Str(Update, "step");
             if (step == "ready") { Restart(); return; }
             var version = Ui.Str(Update, "version");
@@ -725,7 +725,7 @@ namespace MultiClaude
             var line = new Dictionary<string, object>();
             line["app"] = "update";
             line["kind"] = "update";
-            line["text"] = "Multi-Claude " + version + " est disponible";
+            line["text"] = "Quotax " + version + " est disponible";
             held.Add(line);
         }
 
@@ -735,7 +735,7 @@ namespace MultiClaude
             var version = Ui.Str(Update, "version");
             if (version == "" || Ui.Str(Update, "step") != "") return;
             if (!Ui.Flag(Update, "auto")) { Browse(Ui.Str(Update, "url")); return; }
-            Ask(new Box("Installer Multi-Claude " + version + " ? L'îlot redémarre tout seul. Tes comptes restent ouverts.", "Installer",
+            Ask(new Box("Installer Quotax " + version + " ? L'îlot redémarre tout seul. Tes comptes restent ouverts.", "Installer",
                 text => { Engine.Send("do", "update"); Say("Installation de la version " + version + "…", "wait"); }, null));
         }
 
@@ -753,7 +753,7 @@ namespace MultiClaude
             if (restarting) return;
             restarting = true;
             try { Process.Start(new ProcessStartInfo(Program.Exe, "--after " + Process.GetCurrentProcess().Id) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(Program.Exe) }); }
-            catch (System.ComponentModel.Win32Exception) { Say("La mise à jour est installée. Relance Multi-Claude pour l'utiliser.", "ok"); return; }
+            catch (System.ComponentModel.Win32Exception) { Say("La mise à jour est installée. Relance Quotax pour l'utiliser.", "ok"); return; }
             Quit();
         }
 

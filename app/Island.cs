@@ -1259,7 +1259,7 @@ namespace MultiClaude
             clicked = open;
             Pinned = pinned;
             pane = new Pane(notch) { Height = Room, VerticalAlignment = VerticalAlignment.Top };
-            Title = "Multi-Claude";
+            Title = "Quotax";
             here = Screens.Choose(Screens.Mode, IntPtr.Zero, Self);
             WindowStyle = WindowStyle.None;
             ResizeMode = ResizeMode.NoResize;

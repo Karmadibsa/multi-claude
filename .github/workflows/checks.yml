@@ -70,10 +70,10 @@ jobs:
           notes = []
           for section in re.split(r'^## +', changelog, flags=re.M)[1:]:
               heading, _, body = section.partition('\n')
-              if re.match(fr'Multi-Claude {re.escape(tag)}(?![0-9.])', heading) and body.strip():
+              if re.match(fr'(?:Quotax|Multi-Claude) {re.escape(tag)}(?![0-9.])', heading) and body.strip():
                   notes.append(body.strip())
           if len(notes) != 1:
-              raise SystemExit(f'CHANGELOG.md needs one non-empty "## Multi-Claude {tag}" section.')
+              raise SystemExit(f'CHANGELOG.md needs one non-empty "## Quotax {tag}" section.')
           Path(os.environ['RUNNER_TEMP'], 'notes.md').write_text(notes[0] + '\n', encoding='utf-8')
       - name: Build the ZIP and its checksum
         shell: pwsh
@@ -129,5 +129,5 @@ jobs:
             gh release upload "$TAG" "${assets[@]}" --clobber
           else
             gh release create "$TAG" "${assets[@]}" --draft --verify-tag \
-              --title "Multi-Claude $TAG" --notes-file notes.md
+              --title "Quotax $TAG" --notes-file notes.md
           fi

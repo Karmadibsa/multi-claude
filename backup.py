@@ -1,4 +1,4 @@
-"""Sauvegarde et restauration des réglages de Multi-Claude, dans un seul fichier JSON versionné.
+"""Sauvegarde et restauration des réglages de Quotax, dans un seul fichier JSON versionné.
 
 Sont sauvegardés : les réglages de l'îlot (registre HKCU\\Software\\MultiClaude), les noms d'affichage des comptes,
 les réglages d'alerte (sans les alertes déjà signalées) et data/options.json.
@@ -121,7 +121,7 @@ def clean(section: str, raw, notes: list[str] | None = None):
 
 
 def collect(data: Path, registry) -> dict:
-    """Les réglages actuels, dans le format du fichier. N'ouvre que FILES et le registre de Multi-Claude."""
+    """Les réglages actuels, dans le format du fichier. N'ouvre que FILES et le registre de Quotax."""
     values, bar = registry.read()
     saved = _json(data / "alerts.json")
     return {
@@ -165,12 +165,12 @@ def load(path: Path) -> tuple[dict, list[str]]:
     except ValueError:
         raise Refused("Ce fichier est abîmé : ce n'est pas une sauvegarde valide. Rien n'a changé.")
     if not isinstance(document, dict) or document.get("format") != FORMAT:
-        raise Refused("Ce fichier n'est pas une sauvegarde de réglages Multi-Claude. Rien n'a changé.")
+        raise Refused("Ce fichier n'est pas une sauvegarde de réglages Quotax. Rien n'a changé.")
     version = document.get("version")
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         raise Refused("La version de cette sauvegarde est illisible. Rien n'a changé.")
     if version > VERSION:
-        raise Refused("Cette sauvegarde vient d'une version plus récente de Multi-Claude. Mets l'application à jour. Rien n'a changé.")
+        raise Refused("Cette sauvegarde vient d'une version plus récente de Quotax. Mets l'application à jour. Rien n'a changé.")
     try:
         while version < VERSION:
             document = MIGRATIONS[version](document)

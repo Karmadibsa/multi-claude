@@ -2,14 +2,15 @@
 
 [Publier une version](CONTRIBUTING.md)
 
-## Multi-Claude, prochaine version
+## Quotax, prochaine version
 
+- Multi-Claude s'appelle maintenant **Quotax**, avec une nouvelle icône : il ne suit plus seulement Claude, mais aussi Codex et Antigravity. Tes réglages, tes comptes et les mises à jour automatiques ne changent pas.
 - Nouveau mode économie (Réglages > Apparence) : *Auto* (sur batterie ou en économie d'énergie Windows), *Toujours* ou *Jamais*. Actif, il espace les relevés (activité 6 s, fenêtres 45 s, quotas 15 min), remplace le verre flouté par la teinte seule et coupe les animations. Un texte dans les réglages dit quand il est actif.
-- Nouveau « Diagnostic » dans Réglages > Aide : versions de Multi-Claude, Windows, Python et des applications, applications installées ou ouvertes, nombre de comptes, dernier relevé et cause probable de chaque erreur, état du moteur, taille des données. « Exporter le rapport » affiche le texte avant de l'enregistrer ou de le copier ; noms de comptes (Compte 1, 2…), e-mails, dossier personnel et jetons y sont masqués. Rien n'est envoyé, et le signalement GitHub peut en joindre un résumé.
+- Nouveau « Diagnostic » dans Réglages > Aide : versions de Quotax, Windows, Python et des applications, applications installées ou ouvertes, nombre de comptes, dernier relevé et cause probable de chaque erreur, état du moteur, taille des données. « Exporter le rapport » affiche le texte avant de l'enregistrer ou de le copier ; noms de comptes (Compte 1, 2…), e-mails, dossier personnel et jetons y sont masqués. Rien n'est envoyé, et le signalement GitHub peut en joindre un résumé.
 - Une icône dans la zone de notification : clic pour montrer ou masquer l'îlot, clic droit pour ouvrir un compte, Réglages, Actualiser ou Quitter. Son infobulle résume les comptes ouverts et le quota le plus bas ; elle disparaît proprement à la fermeture.
 - Raccourcis clavier globaux, même quand une autre application a le focus : Ctrl+Alt+I affiche ou masque l'îlot, Ctrl+Alt+X l'agrandit ou le réduit, Ctrl+Alt+R actualise les quotas, Ctrl+Alt+P ouvre les réglages. Chacun se change ou se désactive dans Réglages > Îlot ; si une combinaison est déjà prise par une autre application, un message le dit et l'ancienne reste.
 - Nouveau « Redémarrer » sur un compte ouvert (clic droit, ou Réglages > Comptes) : il ferme ce seul compte, attend la fin de ses processus puis le rouvre avec le même profil, Antigravity compris. Une session qui travaille ou attend demande confirmation.
-- Après une mise à jour de Claude ou Codex, Multi-Claude propose de rouvrir les comptes qui étaient ouverts, sans rien forcer. Une fermeture volontaire ne déclenche rien. Réglable dans Réglages > Comptes.
+- Après une mise à jour de Claude ou Codex, Quotax propose de rouvrir les comptes qui étaient ouverts, sans rien forcer. Une fermeture volontaire ne déclenche rien. Réglable dans Réglages > Comptes.
 - Plusieurs écrans : Réglages > Îlot propose de poser l'îlot sur l'écran principal, celui du pointeur ou celui de la fenêtre active. Il reste centré et net quand la définition change d'un écran à l'autre, se replace quand un écran est branché, débranché ou change de résolution, et libère sa place réservée sur l'ancien écran.
 - Le plein écran n'est regardé que sur l'écran de l'îlot, et une fenêtre simplement agrandie ne le masque jamais. Une liste de programmes (au clavier, ou « Ajouter le programme que je mets devant ») masque aussi l'îlot tant qu'ils sont devant ; il revient dès qu'on change de fenêtre, sans prendre le focus.
 - Si le moteur des quotas se bloque sans s'arrêter, l'îlot le détecte (30 s sans signe de vie), le relance avec un délai croissant et le dit discrètement ; après 5 échecs de suite il abandonne avec un message clair et un choix « Relancer le moteur » dans le menu.
@@ -26,9 +27,9 @@
 - L'infobulle d'un compte annonce à quelle heure il serait vide au rythme actuel, ou qu'il tiendra jusqu'à la remise à zéro.
 - Réglages > Aide > « Sauvegarder les réglages » : export des réglages (style, animations, îlot, noms des comptes, alertes, options) dans un fichier JSON, et restauration avec aperçu des changements et confirmation. Une copie des réglages actuels est gardée avant chaque restauration, avec un bouton pour l'annuler. Jamais de connexion, jeton, session, profil ni historique dans le fichier ; un fichier abîmé ou trop récent ne change rien.
 
-## Multi-Claude v3.5.0 — Alertes, réglages et mises à jour
+## Quotax v3.5.0 — Alertes, réglages et mises à jour
 
-- Le ZIP contient son propre Python : il n'y a plus rien à installer avant de lancer Multi-Claude.
+- Le ZIP contient son propre Python : il n'y a plus rien à installer avant de lancer Quotax.
 - Chaque compte se colore selon son état : orange s'il a besoin de toi, vert s'il travaille, sans couleur s'il est arrêté. Cela se désactive dans les réglages.
 - Une nouvelle version est annoncée dans l'îlot et s'installe d'un clic : téléchargement vérifié, ancienne version gardée, redémarrage automatique.
 - Les fenêtres ouvertes sont lues directement dans Windows, sans lancer PowerShell toutes les 15 secondes : une ouverture ou une fermeture se voit en 2 secondes.
@@ -44,11 +45,11 @@
 - Reconnecter un compte Claude garde ses réglages et ses sessions locales : seule la connexion est remplacée. Un échec, une annulation ou une coupure remet le compte dans son état d'avant.
 - La connexion gardée pour lire les quotas d'une fenêtre ouverte est oubliée dès que le compte change, ou que son profil est supprimé, renommé ou reconnecté.
 - Un lien de dossier ou un nom court Windows ne peut plus désigner un autre compte, ni faire écrire une connexion Codex hors de son dossier.
-- Les mises à jour proposées sont désormais celles de Multi-Claude, plus celles d'AI Multi-Instance. La mise à jour ne touche jamais à `ClaudeProfiles/`, `CodexProfiles/` ni `data/`. Elle fonctionne aussi depuis le gestionnaire en console (`python\python.exe main.py`).
-- La v3.0.0 suit encore AI Multi-Instance et n'annonce pas les versions de Multi-Claude : installe la suivante à la main.
+- Les mises à jour proposées sont désormais celles de Quotax, plus celles d'AI Multi-Instance. La mise à jour ne touche jamais à `ClaudeProfiles/`, `CodexProfiles/` ni `data/`. Elle fonctionne aussi depuis le gestionnaire en console (`python\python.exe main.py`).
+- La v3.0.0 suit encore AI Multi-Instance et n'annonce pas les versions de Quotax : installe la suivante à la main.
 - Chaque version est testée et compilée automatiquement, et livrée avec son fichier `SHA256SUMS.txt`.
 
-## Multi-Claude v3.0.0 — L'îlot
+## Quotax v3.0.0 — L'îlot
 
 - Un îlot toujours visible en haut de l'écran montre les quotas de 5 h et de 7 jours de chaque compte ouvert, et signale quand l'IA travaille.
 - Antigravity rejoint Claude et Codex, avec des quotas séparés pour Gemini et Claude.

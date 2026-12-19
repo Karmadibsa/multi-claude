@@ -1,4 +1,8 @@
-<h1 align="center">Multi-Claude</h1>
+<p align="center"><img src="app/logo.png" alt="" width="96"></p>
+
+<h1 align="center">Quotax</h1>
+
+<p align="center"><sub>Anciennement Multi-Claude.</sub></p>
 
 <p align="center">
   Les quotas de tous tes comptes Claude, Codex et Antigravity, toujours visibles en haut de l'écran.<br>
@@ -11,7 +15,7 @@
 
 > Basé sur [**AI Multi-Instance**](https://github.com/Zoltak-Dev/ai-multi-instance) de Zoltak-Dev, sous licence MIT.
 > Le gestionnaire de comptes, la lecture des quotas Claude et Codex et le relais automatique de Codex viennent de ce projet.
-> Multi-Claude y ajoute l'îlot, ses menus et Antigravity.
+> Quotax y ajoute l'îlot, ses menus et Antigravity.
 
 ## Ce que montre l'îlot
 
@@ -25,8 +29,8 @@
 - **Au survol :** la carte du compte s'agrandit et l'îlot descend sous elle seulement, avec le détail de chaque quota.
 - **Bordure d'alerte :** une alerte manquée (quota bas, session qui attend…) entoure la carte du compte de sa couleur jusqu'à ce que tu l'ouvres. Une croix l'efface ; elle disparaît aussi seule quand elle n'est plus vraie.
 - **Antigravity :** Gemini et Claude sont affichés séparément, car leurs quotas sont indépendants.
-- **Redémarrer :** « Redémarrer » (clic droit sur un compte ouvert, ou Réglages > Comptes) ferme ce seul compte, attend la fin de ses processus, puis le rouvre avec le même profil, Antigravity compris. Si une session travaille ou attend une réponse, Multi-Claude demande d'abord. Si le compte ne se ferme pas, rien n'est rouvert.
-- **Après une mise à jour :** quand Claude ou Codex se met à jour, Windows ferme leurs fenêtres. Multi-Claude le voit (dossier d'installation changé) et propose de rouvrir uniquement les comptes qui étaient ouverts, sans rien lancer sans ton accord. Une fermeture volontaire ou un plantage ne déclenche rien. Désactivable dans Réglages > Comptes. Limite : seuls les comptes ouverts pendant que Multi-Claude tourne sont retrouvés.
+- **Redémarrer :** « Redémarrer » (clic droit sur un compte ouvert, ou Réglages > Comptes) ferme ce seul compte, attend la fin de ses processus, puis le rouvre avec le même profil, Antigravity compris. Si une session travaille ou attend une réponse, Quotax demande d'abord. Si le compte ne se ferme pas, rien n'est rouvert.
+- **Après une mise à jour :** quand Claude ou Codex se met à jour, Windows ferme leurs fenêtres. Quotax le voit (dossier d'installation changé) et propose de rouvrir uniquement les comptes qui étaient ouverts, sans rien lancer sans ton accord. Une fermeture volontaire ou un plantage ne déclenche rien. Désactivable dans Réglages > Comptes. Limite : seuls les comptes ouverts pendant que Quotax tourne sont retrouvés.
 - **Arrière-plan :** un compte dont tu as fermé la fenêtre mais qui tourne encore caché près de l'horloge est fermé pour de bon après 1 min 30 sans session au travail. Désactivable dans Réglages > Comptes.
 
 ## Installation
@@ -39,7 +43,7 @@ Il faut Windows 10 ou 11 (64 bits) et au moins une des applications Claude, Code
 
 L'exe n'est pas signé : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Clique sur **Informations complémentaires**, puis **Exécuter quand même**. Tu peux aussi le compiler toi-même, voir [Développement](#développement).
 
-Depuis la v3.0.0, quitte Multi-Claude et décompresse la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes. Ensuite, les mises à jour se font [depuis l'îlot](#mises-à-jour).
+Depuis la v3.0.0, quitte Quotax et décompresse la nouvelle version par-dessus l'ancienne. Ne supprime pas l'ancien dossier : il peut contenir les connexions de tes comptes. Ensuite, les mises à jour se font [depuis l'îlot](#mises-à-jour).
 
 Pour revenir à la version précédente, voir [Revenir en arrière](CONTRIBUTING.md#revenir-en-arrière).
 
@@ -97,7 +101,7 @@ Le réglage **Animations** change leur style (*Aucune*, *Douces*, *Élastiques* 
 
 ### Mode économie
 
-Le réglage **Mode économie** a trois choix : *Auto* (par défaut), *Toujours* et *Jamais*. En *Auto*, il s'active sur batterie ou quand l'économie d'énergie de Windows est en route. Actif, Multi-Claude relève l'activité toutes les 6 s au lieu de 2, scanne les fenêtres toutes les 45 s au lieu de 15, lit les quotas toutes les 15 min au lieu de 5, remplace le verre flouté par la teinte seule et coupe les animations. Les alertes restent actives ; l'heure du dernier relevé reste affichée. Le changement de source est détecté par Windows, l'économie d'énergie par une lecture par minute.
+Le réglage **Mode économie** a trois choix : *Auto* (par défaut), *Toujours* et *Jamais*. En *Auto*, il s'active sur batterie ou quand l'économie d'énergie de Windows est en route. Actif, Quotax relève l'activité toutes les 6 s au lieu de 2, scanne les fenêtres toutes les 45 s au lieu de 15, lit les quotas toutes les 15 min au lieu de 5, remplace le verre flouté par la teinte seule et coupe les animations. Les alertes restent actives ; l'heure du dernier relevé reste affichée. Le changement de source est détecté par Windows, l'économie d'énergie par une lecture par minute.
 
 ### Historique et temps restant
 
@@ -122,7 +126,7 @@ Une copie clonée avec Git est prévenue aussi, mais se met à jour avec `git pu
 
 ### Diagnostic
 
-*Réglages > Aide > Diagnostic* montre les versions (Multi-Claude, Windows, Python, applications), ce qui est installé ou ouvert, le nombre de comptes, le dernier relevé et la cause probable des erreurs, l'état du moteur et la taille des fichiers de données. **Exporter le rapport** l'affiche d'abord, puis l'enregistre en JSON ou le copie. Les noms de comptes deviennent *Compte 1, 2…*, et les e-mails, le dossier personnel (`%USERPROFILE%`), les jetons, cookies et identifiants de session sont masqués. Rien n'est envoyé : le rapport ne quitte ce PC que si tu le joins toi-même. Limite : l'expurgation repose sur des motifs connus, relis l'aperçu avant de partager.
+*Réglages > Aide > Diagnostic* montre les versions (Quotax, Windows, Python, applications), ce qui est installé ou ouvert, le nombre de comptes, le dernier relevé et la cause probable des erreurs, l'état du moteur et la taille des fichiers de données. **Exporter le rapport** l'affiche d'abord, puis l'enregistre en JSON ou le copie. Les noms de comptes deviennent *Compte 1, 2…*, et les e-mails, le dossier personnel (`%USERPROFILE%`), les jetons, cookies et identifiants de session sont masqués. Rien n'est envoyé : le rapport ne quitte ce PC que si tu le joins toi-même. Limite : l'expurgation repose sur des motifs connus, relis l'aperçu avant de partager.
 
 ### Signaler un problème
 
@@ -134,18 +138,18 @@ Le moteur Python envoie un signe de vie toutes les 5 secondes. Sans nouvelle pen
 
 ### Gestionnaire complet
 
-Le menu en console d'AI Multi-Instance reste disponible avec `python\python.exe main.py`, lancé depuis le dossier de Multi-Claude, par exemple pour supprimer un compte ou utiliser le relais automatique de Codex. Son mode d'emploi est dans le [README d'origine](https://github.com/Zoltak-Dev/ai-multi-instance#readme).
+Le menu en console d'AI Multi-Instance reste disponible avec `python\python.exe main.py`, lancé depuis le dossier de Quotax, par exemple pour supprimer un compte ou utiliser le relais automatique de Codex. Son mode d'emploi est dans le [README d'origine](https://github.com/Zoltak-Dev/ai-multi-instance#readme).
 
 ## Tes données
 
-Il n'y a ni serveur Multi-Claude, ni statistiques d'utilisation.
+Il n'y a ni serveur Quotax, ni statistiques d'utilisation.
 
 - **Claude et Codex :** la session enregistrée sur ton PC sert à demander tes quotas à `claude.ai` et `chatgpt.com`, toutes les 5 minutes.
-- **Copie de connexion :** Claude verrouille ses fichiers quand il est ouvert. Multi-Claude garde donc une copie de la session dans `data/usage_cache.json`, chiffrée par Windows (DPAPI). Elle est illisible pour un autre utilisateur du PC, mais pas pour un programme lancé avec ton propre compte Windows.
+- **Copie de connexion :** Claude verrouille ses fichiers quand il est ouvert. Quotax garde donc une copie de la session dans `data/usage_cache.json`, chiffrée par Windows (DPAPI). Elle est illisible pour un autre utilisateur du PC, mais pas pour un programme lancé avec ton propre compte Windows.
 - **Antigravity :** le quota est demandé à l'application elle-même, sur ton PC, avec le jeton local qu'elle dépose dans ton dossier utilisateur.
 - **État « travaille » :** seuls les états des sessions sont relevés, pas le contenu des conversations.
 - **Style verre :** la bande d'écran derrière l'îlot est lue pour être floutée. L'image reste en mémoire.
-- **Mises à jour :** le gestionnaire en console consulte GitHub au démarrage, pour les versions de Multi-Claude.
+- **Mises à jour :** le gestionnaire en console consulte GitHub au démarrage, pour les versions de Quotax.
 
 Les dossiers `ClaudeProfiles/`, `CodexProfiles/` et `data/` contiennent tes connexions. Ne les partage jamais. Git les ignore.
 
